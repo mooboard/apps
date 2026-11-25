@@ -4,7 +4,7 @@
   "name": "Word Guess",
   "version": "1.3.0",
   "by": "mooboard",
-  "description": "Find the five-letter word in six tries.",
+  "description": "Find the five-letter word.",
   "category": "Games",
   "uses": "wordguess",
   "minFirmware": "0.4.7-alpha.1",
