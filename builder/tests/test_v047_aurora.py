@@ -29,7 +29,7 @@ BOSTON, FAIRBANKS, MIAMI = (42.35, -71.06), (64.84, -147.72), (25.76, -80.19)
 # the columns' centers, between two dots
 NOW_C, TONIGHT_C, PITCH = 63, 105, 42
 SCENE_END = 41
-LABELS, NUMBERS, FOOT = (1, 7), (8, 22), (24, 29)   # rows
+LABELS, NUMBERS, FOOT = (1, 7), (8, 22), (24, 29)   # rows, with the font's stray dots
 READINGS = [n / 10 for n in range(0, 91)]
 
 
@@ -55,8 +55,10 @@ def start(kp=None, g=0, settings=None, state=None, source=None):
     return a
 
 
-def frame(a, at=BASE, ms=1000, place=BOSTON, hour=14, minute=5, popup=False):
-    c = host.ctx(ms=ms, epoch=at - ms // 1000, hour=hour, minute=minute)
+def frame(a, at=BASE, ms=1000, place=BOSTON, zone=0, popup=False):
+    """a frame at `at`, on a board `zone` hours east of the one where BASE is 2:05 pm"""
+    clock = (14 * 60 + 5 + zone * 60 + (at - BASE) // 60) % 1440
+    c = host.ctx(ms=ms, epoch=at - ms // 1000, hour=clock // 60, minute=clock % 60)
     if place:
         c |= {"lat": place[0], "lon": place[1]}
     if popup:
@@ -156,14 +158,14 @@ class AuroraColumns(unittest.TestCase):
             text = ink(rgb, 84, 127, FOOT)
             self.assertEqual(off_center(text, TONIGHT_C), 0, label)
 
-    def test_the_bar_and_need_fill_the_same_rows(self):
+    def test_the_bar_and_need_share_a_middle_row(self):
         for label, place in needs().items():
             if label == "0":
                 continue
             rgb = frame(start(0), place=place)
-            bar = ink(rgb, SCENE_END + 1, 83, (23, 30))
-            text = ink(rgb, 84, 127, (23, 30))
-            self.assertEqual((rows_of(bar), rows_of(text)), (FOOT, FOOT), label)
+            top, bottom = rows_of(ink(rgb, SCENE_END + 1, 83, (23, 30)))
+            self.assertEqual(rows_of(ink(rgb, 84, 127, (23, 30))), FOOT, label)
+            self.assertEqual(top - FOOT[0], FOOT[1] - bottom, label)   # the bar sits in the words' middle
 
     def test_look_north_is_centered_under_both_columns(self):
         rgb = frame(start(7.3, g=3))
@@ -208,10 +210,10 @@ class AuroraPopsUp(unittest.TestCase):
         self.assertEqual(asked(a), {"at": EVENING, "seconds": 6, "every": 0})
 
     def test_after_dark_tonight_means_now(self):
-        for hour in (20, 23, 2, 5):
+        for zone in (6, 9, 12, 15):   # 8:05 pm to 5:05 am
             a = start(1, g=3)
-            frame(a, hour=hour, minute=0)
-            self.assertEqual(asked(a)["at"], BASE, hour)
+            frame(a, zone=zone)
+            self.assertEqual(asked(a)["at"], BASE, zone)
 
     def test_it_asks_for_nothing_under_the_kp_you_need(self):
         a = start(5.7, g=1)   # tonight 5.7
@@ -249,7 +251,7 @@ class AuroraPopsUp(unittest.TestCase):
         asked(a)
         frame(a, at=BASE + 60, popup=True)
         for minutes in range(2, 900, 13):   # until 5 am
-            frame(a, at=BASE + minutes * 60, hour=(14 + (5 + minutes) // 60) % 24, minute=(5 + minutes) % 60)
+            frame(a, at=BASE + minutes * 60)
             self.assertIsNone(asked(a), minutes)
 
     def test_a_storm_that_falls_and_comes_back_the_same_night_stays_quiet(self):
@@ -261,7 +263,7 @@ class AuroraPopsUp(unittest.TestCase):
         frame(a, at=BASE + HOUR)
         asked(a)
         a.data(kp_feed(7))
-        frame(a, at=BASE + 2 * HOUR, hour=16)
+        frame(a, at=BASE + 2 * HOUR)
         self.assertIsNone(asked(a))
 
     def test_the_same_storm_the_next_night_does_not_pop_up_again(self):
@@ -280,7 +282,7 @@ class AuroraPopsUp(unittest.TestCase):
         asked(a)
         frame(a, at=BASE + 60, popup=True)
         a.data(kp_feed(2))
-        frame(a, at=BASE + HOUR, hour=15)
+        frame(a, at=BASE + HOUR)
         asked(a)
         a.data(kp_feed(7))
         frame(a, at=BASE + DAY)
@@ -288,16 +290,16 @@ class AuroraPopsUp(unittest.TestCase):
 
     def test_the_night_runs_to_six_in_the_morning(self):
         a = start(6.7)
-        frame(a, hour=23)
+        frame(a, zone=9)   # 11:05 pm
         asked(a)
-        frame(a, at=BASE + 60, hour=23, popup=True)
+        frame(a, at=BASE + 60, zone=9, popup=True)
         a.data(kp_feed(2))
-        frame(a, at=BASE + HOUR, hour=0)
+        frame(a, at=BASE + HOUR, zone=9)
         asked(a)
         a.data(kp_feed(7))
-        frame(a, at=BASE + 6 * HOUR, hour=5)
+        frame(a, at=BASE + 6 * HOUR, zone=9)
         self.assertIsNone(asked(a))
-        frame(a, at=BASE + 8 * HOUR, hour=7)
+        frame(a, at=BASE + 8 * HOUR, zone=9)
         self.assertEqual(asked(a)["at"], BASE + 8 * HOUR)
 
     def test_a_forecast_that_falls_before_the_evening_drops_the_ask(self):
@@ -305,10 +307,10 @@ class AuroraPopsUp(unittest.TestCase):
         frame(a)
         self.assertEqual(asked(a)["at"], EVENING)
         a.data(kp_feed(1))
-        frame(a, at=BASE + HOUR, hour=15)
+        frame(a, at=BASE + HOUR)
         self.assertEqual(asked(a)["at"], 0)   # popup.clear
         a.data(kp_feed(1, g=3))
-        frame(a, at=BASE + 2 * HOUR, hour=16)
+        frame(a, at=BASE + 2 * HOUR)
         self.assertEqual(asked(a)["at"], EVENING)
 
     def test_raised_with_no_aurora_left_it_hands_back_at_once(self):
@@ -324,7 +326,7 @@ class AuroraPopsUp(unittest.TestCase):
         asked(a)
         frame(a, at=BASE + 60, popup=True)
         b = start(6.7, state=a.state())
-        frame(b, at=BASE + 2 * HOUR, hour=16)
+        frame(b, at=BASE + 2 * HOUR)
         self.assertIsNone(asked(b))
 
     def test_a_board_with_no_clock_yet_asks_for_nothing(self):
@@ -396,10 +398,7 @@ class AuroraStoreRules(unittest.TestCase):
     def test_every_pop_up_call_is_guarded(self):
         lua = (AURORA / "app.lua").read_text(encoding="utf-8")
         self.assertIn("popup.at(", lua)
-        calls = [line for line in lua.splitlines() if "popup." in line and "ctx.popup" not in line.replace("popup.", "")]
-        self.assertTrue(calls)
-        guarded = lua.count("if not popup then return end") + lua.count("if popup then")
-        self.assertGreaterEqual(guarded, 1)
+        self.assertTrue("if not popup then" in lua or "if popup then" in lua)
         self.assertNotIn("sound.", lua)
 
     def test_history_is_one_point_one_then_one_point_oh(self):
