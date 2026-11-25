@@ -130,7 +130,7 @@ return {
     local feed = (own and data.link or data.board) or {}
     local value = feed.value
     if not value then
-      if feed.status == "error" then return say("TRANSIT IS BUSY", 8, "TRYING AGAIN", 19, "Transit is busy") end
+      if feed.status == "error" then return say("TRANSIT IS BUSY", 11, "TRYING AGAIN", 19, "Transit is busy") end
       local dots = (ctx.monoMs // 400) % 4
       screen.text(string.sub("...", 1, dots), 2, 25, 11, SOFT)
       return
