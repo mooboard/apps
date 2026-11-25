@@ -10,6 +10,7 @@ local BREWS = {   -- name, seconds, the brew's color when it's done
 local KEYS = {green = 1, black = 2, oolong = 3, herbal = 4, press = 5}   -- each brew's button
 local WATER = {159, 199, 216}
 local READY_FOR = 10 * 60
+local POPUP_FOR = 10   -- seconds READY pops up
 local now = 0
 
 local function hex(r, g, b, k)
@@ -82,15 +83,21 @@ return {
       state.pick, state.ends, state.go, state.rang = pick, nil, true, nil
     elseif input.control == "stop" then
       state.ends, state.go = nil, nil
+      if popup then popup.clear() end
     end
   end,
   frame = function(ctx)
     now = ctx.epochSec
     local k = ctx.night and 0.5 or 1
     local brew = BREWS[state.pick or 0]
-    if state.go and brew then state.ends, state.go = now + brew[2], nil end
+    if state.go and brew then
+      state.ends, state.go = now + brew[2], nil
+      -- pops up when done
+      if popup then popup.at(state.ends, POPUP_FOR) end
+    end
     if state.ends and (not brew or now >= state.ends + READY_FOR) then state.ends = nil end
     if not state.ends or not brew then
+      if ctx.popup and popup then popup.done() end
       state.left, state.brew = "off", nil
       mug(0, "#8a3c12", 0, k * 0.6)
       screen.text("PICK A BREW", 34, 20, 9, hex(161, 181, 189, k))
@@ -106,6 +113,8 @@ return {
       if not state.rang then
         state.rang = true
         if sound then sound.play("done") end
+        -- seen on its turn
+        if popup and not ctx.popup then popup.clear() end
       end
     else
       state.left = string.format("%d:%02d", left // 60, left % 60)
