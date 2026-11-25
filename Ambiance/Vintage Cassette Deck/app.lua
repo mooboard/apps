@@ -125,15 +125,15 @@ local function meter(y, label, ch, step)
 end
 
 local function deck(ctx, side, secs)
-  for k = 0, 2 do screen.line(69 + k, 4 + k, 69 + k, 8 - k, "#34c759") end
-  screen.text("PLAY", 75, 9, 6, "#a1b5bd")
+  for k = 0, 2 do screen.line(69 + k, 3 + k, 69 + k, 7 - k, "#34c759") end
+  screen.text("PLAY", 75, 8, 6, "#a1b5bd")
   local n = secs // 3 % 1000
   local counter = (n < 10 and "00" or n < 100 and "0" or "") .. n
   if settings.meters then
-    screen.text(counter, 107, 9, 6, "#ffb81c")
+    screen.text(counter, 107, 8, 6, "#ffb81c")
     local step = ctx.monoMs // 100
-    meter(12, "L", 0, step)
-    meter(19, "R", 1, step)
+    meter(10, "L", 0, step)
+    meter(17, "R", 1, step)
     screen.text("SIDE " .. side, 69, 30, 6, "#6f8793")
     local t = settings.tape == "C90" and "C90" or "C60"
     screen.text(t, 125 - width6(t), 30, 6, "#6f8793")
