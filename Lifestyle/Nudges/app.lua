@@ -1,8 +1,21 @@
 local WATER = {["30 min"] = 30, ["45 min"] = 45, ["1 hour"] = 60, ["90 min"] = 90, ["2 hours"] = 120}
 local STAND = {["20 min"] = 20, ["30 min"] = 30, ["45 min"] = 45, ["1 hour"] = 60, ["90 min"] = 90}
 local QUIET = {["9 pm to 7 am"] = {21, 7}, ["10 pm to 7 am"] = {22, 7}, ["11 pm to 8 am"] = {23, 8}}
-local BLUE, SKIN, DIM = "#3caaff", "#f5e9d6", "#2a3944"
+local SNOOZE = 10 * 60
+local MOMENT_MS = 5000
+local LOOKS = {
+  Calm = {water = "#2f8fd8", drop = "#5aa6dc", edge = "#6e8793", body = "#d9a441", skin = "#d8cbb8",
+          floor = "#2a3944", label = "#5f7682", text = "#9fb4c0"},
+  Bold = {water = "#3caaff", drop = "#9fd8ff", edge = "#a1b5bd", body = "#ffb81c", skin = "#f5e9d6",
+          floor = "#3a4a55", label = "#a1b5bd", text = "#ffffff"},
+  Rest = {water = "#1d3a52", drop = "#1d3a52", edge = "#2a3944", body = "#4a4030", skin = "#4a4540",
+          floor = "#1d2a33", label = "#2a3944", text = "#4a5a66"},
+}
+-- head, shoulder, hip, knee, foot, hand
+local SIT = {16, 12, 16, 15, 16, 20, 21, 20, 21, 26, 20, 18}
+local UP = {20, 6, 20, 9, 20, 16, 20, 21, 20, 26, 22, 14}
 local now = 0
+local moment = nil
 
 local function quiet(ctx)
   if settings.quiet == "Night mode" then return ctx.night end
@@ -13,82 +26,117 @@ local function quiet(ctx)
   return h >= q[1] and h < q[2]
 end
 
-local function left(last, mins)
-  return mins * 60 - (now - last)
+local function shows(kind)
+  if settings.show == "Water" then return kind == "water" end
+  if settings.show == "Stand" then return kind == "stand" end
+  return true
+end
+
+local function mins(kind)
+  if kind == "water" then return WATER[settings.water] or 60 end
+  return STAND[settings.stand] or 45
+end
+
+local function left(kind)
+  local due = state[kind .. "_at"] + mins(kind) * 60
+  return math.max(due - now, (state.snooze or 0) - now)
 end
 
 local function words(sec)
   local m = math.ceil(sec / 60)
-  if m >= 60 then return math.floor(m / 60) .. "h " .. (m % 60) .. "m" end
+  if m >= 60 then return (m // 60) .. "h" .. (m % 60 == 0 and "" or (" " .. (m % 60) .. "m")) end
   return m .. " min"
 end
 
-local function glass(x, y, fill, color, edge)
-  -- 12 wide, 16 tall tapered glass, fill 0 to 1
-  for row = 0, 15 do
-    local w = 12 - math.floor(row / 5)
-    local x0 = x + math.floor((12 - w) / 2)
-    screen.pixel(x0, y + row, edge)
-    screen.pixel(x0 + w - 1, y + row, edge)
-  end
-  screen.rect(x + 2, y + 15, 8, 1, edge, true)
-  local h = math.floor(fill * 14 + 0.5)
-  for row = 0, h - 1 do
-    local yy = y + 14 - row
-    local w = 12 - math.floor((yy - y) / 5)
-    local x0 = x + math.floor((12 - w) / 2)
-    screen.rect(x0 + 1, yy, w - 2, 1, color, true)
-  end
+-- straight glass, 10 by 16
+local function glass(x, y, fill, look)
+  screen.rect(x, y, 1, 16, look.edge, true)
+  screen.rect(x + 9, y, 1, 16, look.edge, true)
+  screen.rect(x, y + 15, 10, 1, look.edge, true)
+  local h = math.floor(fill * 12 + 0.5)
+  if h > 0 then screen.rect(x + 1, y + 15 - h, 8, h, look.water, true) end
+  return y + 15 - h
 end
 
-local function person(x, y, standing, bob, color, edge)
-  y = y + bob
-  screen.circle(x + 6, y + 2, 2, edge == DIM and DIM or SKIN)
-  if standing then
-    screen.rect(x + 5, y + 5, 3, 6, color, true)
-    screen.rect(x + 5, y + 11, 1, 6, color, true)
-    screen.rect(x + 7, y + 11, 1, 6, color, true)
-    screen.line(x + 3, y + 8, x + 5, y + 6, color)
-    screen.line(x + 10, y + 8, x + 8, y + 6, color)
-  else
-    screen.rect(x + 5, y + 5, 3, 5, color, true)
-    screen.rect(x + 5, y + 10, 6, 1, color, true)
-    screen.rect(x + 10, y + 10, 1, 5, color, true)
-    screen.rect(x + 2, y + 12, 3, 1, edge, true)   -- the chair
-    screen.rect(x + 2, y + 12, 1, 5, edge, true)
-    screen.line(x + 8, y + 7, x + 12, y + 8, color)
-  end
+local function pour(x, y, ms, look)
+  local fill = math.min(1, ms / 3000)
+  local top = glass(x, y, fill, look)
+  if fill < 1 then screen.rect(x + 4, y - 5, 2, top - y + 5, look.drop, true) end
 end
 
-local function half(x0, kind, ctx, q)
-  local due, text, sub
+local function figure(dx, from, to, p, look, floor)
+  local q = {}
+  for i = 1, #from do q[i] = math.floor(from[i] + (to[i] - from[i]) * p + 0.5) end
+  for i = 1, #q, 2 do q[i] = q[i] + dx end
+  if floor then screen.rect(dx + 8, 27, 20, 1, look.floor, true) end
+  screen.rect(dx + 11, 21, 7, 1, look.edge, true)
+  screen.rect(dx + 11, 15, 1, 12, look.edge, true)
+  screen.rect(dx + 17, 22, 1, 5, look.edge, true)
+  screen.line(q[3], q[4], q[5], q[6], look.body)
+  screen.line(q[3] + 1, q[4], q[5] + 1, q[6], look.body)
+  screen.line(q[5], q[6], q[7], q[8], look.body)
+  screen.line(q[7], q[8], q[9], q[10], look.body)
+  screen.line(q[3], q[4] + 1, q[11], q[12], look.body)
+  screen.circle(q[1], q[2], 2, look.skin)
+end
+
+local function ease(p)
+  return p * p * (3 - 2 * p)
+end
+
+local function half(x0, kind, look, line)
   if kind == "water" then
-    local mins = WATER[settings.water] or 60
-    local r = left(state.water_at, mins)
-    due = r <= 0
-    local fill = math.max(0, math.min(1, r / (mins * 60)))
-    local pulse = due and (math.floor(ctx.monoMs / 500) % 2 == 0)
-    glass(x0 + 3, 8, q and 0.4 or (due and 0 or fill), q and DIM or (pulse and "#9fd8ff" or BLUE), q and DIM or "#6f8793")
-    if due and not q then
-      local drop = (ctx.monoMs // 120) % 12
-      screen.pixel(x0 + 9, 2 + drop // 2, BLUE)
-    end
-    text = q and "QUIET" or (due and "DRINK" or words(r))
-    sub = "WATER"
-    state.water_left = q and "quiet" or (due and "now" or words(r))
+    local r = left("water")
+    glass(x0 + 3, 8, look == LOOKS.Rest and 0.4 or math.max(0, math.min(1, r / (mins("water") * 60))), look)
+    screen.text("WATER", x0 + 17, 11, 6, look.label)
   else
-    local mins = STAND[settings.stand] or 45
-    local r = left(state.stand_at, mins)
-    due = r <= 0
-    local bob = (due and not q and math.floor(ctx.monoMs / 400) % 2) or 0
-    person(x0 + 3, 7, state.standing, bob, q and DIM or "#ffb81c", q and DIM or "#6f8793")
-    text = q and "QUIET" or (due and (state.standing and "SIT" or "STAND") or words(r))
-    sub = state.standing and "UP" or "SEATED"
-    state.stand_left = q and "quiet" or (due and "now" or words(r))
+    local pose = state.standing and UP or SIT
+    figure(x0 - 8, pose, pose, 0, look, false)
+    screen.text(state.standing and "UP" or "SEATED", x0 + 17, 11, 6, look.label)
   end
-  local c = q and DIM or (due and "#ffffff" or "#a1b5bd")
-  screen.text(sub, x0 + 17, 11, 6, q and DIM or "#6f8793")
-  screen.text(text, x0 + 17, 25, 8, c)
+  screen.text(line, x0 + 17, 25, 8, look.text)
+end
+
+local function idle(look, rest)
+  local both = settings.show ~= "Water" and settings.show ~= "Stand"
+  for _, kind in ipairs({"water", "stand"}) do
+    local key = kind .. "_left"
+    if not shows(kind) then
+      state[key] = "off"
+    else
+      state[key] = rest and "quiet" or words(left(kind))
+      half(both and (kind == "water" and 1 or 65) or 34, kind, look, string.upper(state[key]))
+    end
+  end
+  if both then screen.rect(64, 4, 1, 24, "#1d2a33", true) end
+end
+
+local function play(ms)
+  local look = LOOKS.Bold
+  local line
+  if moment.kind == "water" then
+    pour(11, 8, ms, look)
+    line = "DRINK UP"
+  else
+    local from, to = SIT, UP
+    if state.standing then from, to = UP, SIT end
+    figure(0, from, to, ease(math.min(1, ms / 2000)), look, true)
+    line = state.standing and "SIT DOWN" or "STAND UP"
+  end
+  screen.text("TIME TO", 34, 13, 6, look.label)
+  screen.text(line, 34, 25, 9, look.text)
+end
+
+local function finish(kind)
+  state[kind .. "_at"] = now
+  if kind == "stand" then state.standing = not state.standing end
+  moment = nil
+end
+
+local function due()
+  for _, kind in ipairs({"water", "stand"}) do
+    if shows(kind) and left(kind) <= 0 then return kind end
+  end
 end
 
 return {
@@ -96,10 +144,16 @@ return {
     state.standing = state.standing or false
   end,
   input = function()
-    if input.control == "drank" then state.water_at = now
+    if input.control == "drank" then
+      state.water_at = now
+      if moment and moment.kind == "water" then moment = nil end
     elseif input.control == "moved" then
       state.stand_at = now
       state.standing = not state.standing
+      if moment and moment.kind == "stand" then moment = nil end
+    elseif input.control == "snooze" then
+      state.snooze = now + SNOOZE
+      moment = nil
     end
   end,
   frame = function(ctx)
@@ -108,15 +162,31 @@ return {
     state.stand_at = state.stand_at or now
     if state.water_at > now then state.water_at = now end
     if state.stand_at > now then state.stand_at = now end
-    local q = quiet(ctx)
-    if settings.show == "Both" then
-      half(1, "water", ctx, q)
-      half(65, "stand", ctx, q)
-      screen.rect(64, 4, 1, 24, "#1d2a33", true)
-    elseif settings.show == "Water" then
-      half(34, "water", ctx, q)
-    else
-      half(34, "stand", ctx, q)
+    if quiet(ctx) then
+      -- fresh timers after quiet
+      state.water_at, state.stand_at, state.snooze, moment = now, now, 0, nil
+      idle(LOOKS.Rest, true)
+      return
     end
+    if moment then
+      local ms = ctx.monoMs - moment.at
+      if ms < 0 or ms >= MOMENT_MS or not shows(moment.kind) then finish(moment.kind) end
+    end
+    if not moment then
+      local kind = due()
+      if kind then
+        moment = {kind = kind, at = ctx.monoMs}
+        if sound then sound.play(kind == "water" and "bonus" or "phase") end
+      end
+    end
+    if not moment then
+      idle(LOOKS.Calm, false)
+      return
+    end
+    for _, kind in ipairs({"water", "stand"}) do
+      local r = left(kind)
+      state[kind .. "_left"] = not shows(kind) and "off" or (r <= 0 and "now" or words(r))
+    end
+    play(ctx.monoMs - moment.at)
   end
 }
