@@ -2,7 +2,7 @@
   "format": 2,
   "id": "life",
   "name": "Game of Life",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "by": "mooboard",
   "description": "Conway's Game of Life on your board.",
   "category": "Games",
