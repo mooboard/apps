@@ -347,86 +347,135 @@ class SpaceApp(unittest.TestCase):
 
 @need
 class TransitApp(unittest.TestCase):
+    """Transit 1.3 + a typed location, a picked stop and routes, and the mooboard route's answer"""
     F = "Tools/Transit"
-    FEED = {"feed": "https://example.com/stop"}
+    HOME = {"feed": "24 Garden St, Cambridge"}
+    LINK = {"feed": "https://example.com/stop"}
+    LIVE, SOFT = (52, 199, 89), (161, 181, 189)
+
+    def board(self, *rows, live=True, name="Harvard Sq", **more):
+        value = {"at": {"id": "s-a", "name": name, "mi": 0.2}, "stop": [{"id": "s-a", "name": name + " 0.2 mi"}],
+                 "routes": [{"id": "77", "name": "77"}], "by": "MBTA", "live": live,
+                 "arrivals": [{"route": r, "color": c, "to": to, "at": BASE + m * 60, "live": live} for r, c, to, m in rows]}
+        value.update(more)
+        return {"board": {"status": "ok", "value": value}}
 
     def mbta(self, *rows):
-        return {"stop": {"status": "ok", "value": {"data": [
-            {"attributes": {"arrival_time": iso(BASE + m * 60), "direction_id": d}, "relationships": {"route": {"data": {"id": r}}}}
-            for r, m, d in rows]}}}
+        return {"link": {"status": "ok", "value": {"data": [
+            {"attributes": {"arrival_time": iso(BASE + m * 60)}, "relationships": {"route": {"data": {"id": r}}}}
+            for r, m in rows]}}}
+
+    def run(self, data, settings=None, ms=0):
+        a = app(self.F, dict(self.HOME, **(settings or {})), data)
+        return a, a.rt.frame(host.ctx(ms=ms, epoch=BASE))
 
     def next_of(self, data, settings=None):
-        a = app(self.F, dict(self.FEED, **(settings or {})), data)
-        a.rt.frame(host.ctx(ms=0, epoch=BASE))
-        return a.state().get("next")
+        return self.run(data, settings)[0].state().get("next")
 
-    def test_the_next_arrival_is_the_earliest_whatever_the_order(self):
-        self.assertEqual(self.next_of(self.mbta(("Orange", 9, 0), ("Red", 4, 0))), "Red 4 min")
-
-    def test_the_offset_in_the_time_is_honored(self):
-        for off in ("-05:00", "-04:00", "+01:00", "+05:30"):
-            row = {"attributes": {"arrival_time": iso(BASE + 300, off)}, "relationships": {"route": {"data": {"id": "1"}}}}
-            self.assertEqual(self.next_of({"stop": {"status": "ok", "value": {"data": [row]}}}), "1 5 min", off)
-
-    def test_a_terminal_with_only_a_departure_uses_it(self):
-        row = {"attributes": {"arrival_time": None, "departure_time": iso(BASE + 180)}, "relationships": {"route": {"data": {"id": "Blue"}}}}
-        self.assertEqual(self.next_of({"stop": {"status": "ok", "value": {"data": [row]}}}), "Blue 3 min")
-
-    def test_direction_and_route_filters(self):
-        data = self.mbta(("Red", 2, 0), ("Red", 5, 1), ("Orange", 3, 1))
-        self.assertEqual(self.next_of(data, {"heading": "Inbound"}), "Orange 3 min")
-        self.assertEqual(self.next_of(data, {"heading": "Outbound"}), "Red 2 min")
-        self.assertEqual(self.next_of(data, {"route": "Red", "heading": "Inbound"}), "Red 5 min")
-        self.assertEqual(self.next_of(data, {"route": "Blue"}), "none")
-
-    def test_the_plain_feed_with_epoch_seconds(self):
-        data = {"stop": {"status": "ok", "value": {"arrivals": [{"route": "7", "at": BASE + 600}, {"route": "9", "at": BASE + 120}]}}}
-        self.assertEqual(self.next_of(data), "9 2 min")
-
-    def test_past_arrivals_are_dropped(self):
-        self.assertEqual(self.next_of(self.mbta(("Red", -10, 0), ("Orange", 6, 0))), "Orange 6 min")
-
-    def test_no_link_and_no_city_near_asks_for_a_stop(self):
-        for ctx in (host.ctx(ms=0, epoch=BASE), at(LONDON, ms=0, epoch=BASE), at(NEW_YORK, ms=0, epoch=BASE)):
-            a = app(self.F, None, {"boston": {"status": "far"}})
-            rgb = a.rt.frame(ctx)
+    def test_no_location_asks_for_a_stop_without_waiting(self):
+        for settings, data in (({"feed": "none"}, None), ({"feed": " "}, None),
+                               ({"feed": "none"}, {"board": {"status": "ok", "value": {"setup": True}}}),
+                               (None, {"board": {"status": "ok", "value": {"setup": True}}})):
+            a, rgb = self.run(data, settings)
+            self.assertEqual(a.state()["next"], "Add your stop")
             self.assertGreater(host.count_lit(rgb), 30)
-            self.assertEqual(a.state()["next"], "pick your stop")
 
-    def test_near_boston_with_no_link_shows_the_stops_near_the_board(self):
-        near = self.mbta(("Red", 4, 0), ("Orange", 7, 1))["stop"]["value"]
-        near["data"][0]["relationships"]["stop"] = {"data": {"id": "70079"}}
-        near["included"] = [{"id": "70079", "type": "stop", "attributes": {"name": "South Station"}}]
-        a = app(self.F, None, {"boston": {"status": "ok", "value": near}})
-        rgb = a.rt.frame(at(BOSTON, ms=0, epoch=BASE))
+    def test_the_next_arrival_names_its_route_and_minutes(self):
+        a, rgb = self.run(self.board(("77", "#ffc72c", "Arlington Hts", 3), ("Red", "#da291c", "Alewife", 7)))
+        self.assertEqual(a.state()["next"], "77 3 min")
+        self.assertGreater(host.count_lit(rgb), 150)
+        self.assertEqual(host.at(rgb, 3, 12), (255, 199, 44))   # the route's own color
+        self.assertEqual(host.at(rgb, 125, 2), self.LIVE)
+
+    def test_scheduled_times_have_no_live_dot_and_do_not_flash(self):
+        data = self.board(("7", "#ffd60a", "Downtown", 1), live=False)
+        a, one = self.run(data)
+        two = a.rt.frame(host.ctx(ms=400, epoch=BASE))
+        self.assertEqual(one, two)
+        self.assertNotEqual(host.at(one, 125, 2), self.LIVE)
+        live, first = self.run(self.board(("7", "#ffd60a", "Downtown", 1)))
+        self.assertNotEqual(first, live.rt.frame(host.ctx(ms=400, epoch=BASE)))
+
+    def test_past_arrivals_are_dropped_and_none_says_so(self):
+        self.assertEqual(self.next_of(self.board(("77", "", "Gone", -10), ("78", "", "Park Circle", 6))), "78 6 min")
+        self.assertEqual(self.next_of(self.board()), "None soon")
+        self.assertEqual(self.next_of(self.board(("77", "", "Gone", -10))), "None soon")
+
+    def test_a_place_or_stop_that_is_not_found_says_so(self):
+        for error, words in (("place", "Location not found"), ("stops", "No stops near there")):
+            a, rgb = self.run({"board": {"status": "ok", "value": {"error": error}}})
+            self.assertEqual(a.state()["next"], words)
+            self.assertGreater(host.count_lit(rgb), 30)
+
+    def test_waiting_for_the_first_answer_shows_no_next(self):
+        a, rgb = self.run({"board": {"status": "loading"}})
+        self.assertNotIn("next", a.state())
+
+    def test_a_failed_refresh_keeps_the_times_with_a_mark(self):
+        data = self.board(("77", "", "Arlington Hts", 3))
+        data["board"]["status"] = "error"
+        a, rgb = self.run(data)
+        self.assertEqual(a.state()["next"], "77 3 min")
+        self.assertEqual(host.at(rgb, 126, 30), (255, 149, 0))
+
+    def test_a_dark_route_color_gets_light_letters(self):
+        dark = self.run(self.board(("M86", "#0039a6", "West Side", 5)))[1]
+        self.assertIn((255, 255, 255), [host.at(dark, x, y) for x in range(2, 30) for y in range(11, 20)])
+        light = self.run(self.board(("M86", "#ffd60a", "West Side", 5)))[1]
+        self.assertNotIn((255, 255, 255), [host.at(light, x, y) for x in range(2, 30) for y in range(11, 20)])
+
+    def test_nothing_touches_the_edges(self):
+        cases = [self.board(("77", "#ffc72c", "Arlington Heights via Mass Ave", 3), ("Red", "#da291c", "Alewife", 120),
+                            name="Massachusetts Ave at Waterhouse St"),
+                 self.board(("CR-Fitchburg", "", "", 0)), self.board(), {"board": {"status": "ok", "value": {"error": "place"}}},
+                 {"board": {"status": "ok", "value": {"setup": True}}}, {"board": {"status": "loading"}}]
+        for data in cases:
+            for ms in (0, 400, 800):
+                rgb = self.run(data, ms=ms)[1]
+                edge = [(x, y) for x in range(128) for y in (0, 31) if host.at(rgb, x, y) != (0, 0, 0)] + \
+                       [(x, y) for x in (0, 127) for y in range(32) if host.at(rgb, x, y) != (0, 0, 0)]
+                self.assertEqual(edge, [])
+
+    def test_an_old_pasted_link_still_works(self):
+        a = app(self.F, self.LINK, dict(self.mbta(("Orange", 9), ("Red", 4)), **self.board(("77", "", "Arlington Hts", 1))))
+        rgb = a.rt.frame(host.ctx(ms=0, epoch=BASE))
         self.assertEqual(a.state()["next"], "Red 4 min")
         self.assertGreater(host.count_lit(rgb), 150)
-        loading = app(self.F, None, {"boston": {"status": "loading"}})
-        loading.rt.frame(at(BOSTON, ms=0, epoch=BASE))
-        self.assertNotIn("next", loading.state())
+        plain = {"link": {"status": "ok", "value": {"arrivals": [{"route": "7", "at": BASE + 600}, {"route": "9", "at": BASE + 120}]}}}
+        b = app(self.F, self.LINK, plain)
+        b.rt.frame(host.ctx(ms=0, epoch=BASE))
+        self.assertEqual(b.state()["next"], "9 2 min")
 
-    def test_your_own_link_wins_over_the_city_near_you(self):
-        a = app(self.F, self.FEED, {"stop": self.mbta(("Blue", 3, 0))["stop"], "boston": self.mbta(("Red", 1, 0))["stop"]})
-        a.rt.frame(at(BOSTON, ms=0, epoch=BASE))
-        self.assertEqual(a.state()["next"], "Blue 3 min")
+    def test_the_offset_in_a_links_time_is_honored(self):
+        for off in ("-05:00", "-04:00", "+01:00", "+05:30"):
+            row = {"attributes": {"arrival_time": iso(BASE + 300, off)}, "relationships": {"route": {"data": {"id": "1"}}}}
+            a = app(self.F, self.LINK, {"link": {"status": "ok", "value": {"data": [row]}}})
+            a.rt.frame(host.ctx(ms=0, epoch=BASE))
+            self.assertEqual(a.state()["next"], "1 5 min", off)
 
-    def test_each_city_is_a_source_asked_only_near_it(self):
+
+class TransitManifest(unittest.TestCase):
+    F = "Tools/Transit"
+
+    def test_three_settings_and_no_direction(self):
         man = json.load(open(ROOT / self.F / "mooboard.json"))
-        feed = [s for s in man["settings"] if s["key"] == "feed"][0]
-        self.assertFalse(feed["default"].startswith("https://"))
-        boston = [s for s in man["sources"] if s["key"] == "boston"][0]
-        self.assertEqual(boston["near"], "42.36,-71.06,60")
-        self.assertTrue(boston["url"].startswith("https://api-v3.mbta.com/predictions?"))
-        self.assertIn("filter[latitude]={place.lat}&filter[longitude]={place.lon}", boston["url"])
-        lua = (ROOT / self.F / "app.lua").read_text()
-        self.assertIn('{name = "BOSTON", source = "boston", lat = 42.36, lon = -71.06, km = 60}', lua)
+        self.assertEqual([(s["key"], s["type"], s["label"]) for s in man["settings"]],
+                         [("feed", "text", "Location"), ("stop", "pick", "Stop"), ("routes", "pick", "Routes")])
+        feed, stop, routes = man["settings"]
+        self.assertEqual((feed["default"], feed["max"]), ("none", 256))   # an old link still fits
+        self.assertEqual((stop["default"], stop["max"], stop["from"], "many" in stop), ("", 64, "board", False))
+        self.assertEqual((routes["default"], routes["max"], routes["from"], routes["many"]), ("", 64, "board", True))
+        self.assertEqual((man["version"], man["minFirmware"]), ("1.3.0", "0.4.7"))
 
-    def test_two_rows_show_and_a_soon_arrival_flashes(self):
-        a = app(self.F, self.FEED, self.mbta(("Red", 1, 0), ("Orange", 7, 0), ("Blue", 9, 0)))
-        one = a.rt.frame(host.ctx(ms=0, epoch=BASE))
-        two = a.rt.frame(host.ctx(ms=400, epoch=BASE))
-        self.assertNotEqual(one, two)
-        self.assertGreater(host.count_lit(one), 150)
+    def test_it_asks_the_mooboard_route_and_an_old_link(self):
+        man = json.load(open(ROOT / self.F / "mooboard.json"))
+        link, board = man["sources"]
+        self.assertEqual((link["key"], link["url"]), ("link", "{settings.feed}"))
+        self.assertEqual((board["key"], board["url"]), (
+            "board", "https://api.mooboard.co/transit/board?near={settings.feed}&stop={settings.stop}&routes={settings.routes}"))
+        self.assertGreaterEqual(board["refresh"], 60)
+        self.assertNotIn("near", board)
+        self.assertNotIn("{place.", board["url"])
 
 
 class LedIconsSwitchAToB(unittest.TestCase):
@@ -518,7 +567,7 @@ class StoreRules(unittest.TestCase):
         for folder in self.APPS:
             category, name = folder.split("/")
             row, icon, body, boards, kind, extra = build.load_app(ROOT, category, name)
-            version = {"Lifestyle/Space": "1.2.0", "Lifestyle/Air and UV": "1.2.0", "Tools/Transit": "1.2.1"}.get(folder, "1.0.0")
+            version = {"Lifestyle/Space": "1.2.0", "Lifestyle/Air and UV": "1.2.0", "Tools/Transit": "1.3.0"}.get(folder, "1.0.0")
             self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", version), folder)
 
     def test_public_text_has_no_em_dash_or_capital_mooboard(self):
