@@ -24,7 +24,7 @@ def _plain(value):
 
 ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon')
 STATUS_ICONS = ('football', 'basketball', 'soccer')
-LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5'}
+LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7'}
 CAPS = ('speaker', 'card', 'buttons', 'wheel', 'light-sensor', 'gaming')
 SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options')
 CONTROL_ORDER = ('key', 'type', 'label', 'arg', 'min', 'max', 'chars', 'add')

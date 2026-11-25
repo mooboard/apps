@@ -821,7 +821,7 @@ class ApiLevel(unittest.TestCase):
 
     def test_each_rule(self):
         for changes, word in (({"api": 8}, "leave minFirmware out"), ({"minFirmware": None, "api": 0}, "api must be"),
-                              ({"minFirmware": None, "api": 9}, "api must be"),
+                              ({"minFirmware": None, "api": max(build.LEVEL_FIRMWARE) + 1}, "api must be"),
                               ({"minFirmware": None, "api": "8"}, "api must be"),
                               ({"minFirmware": None, "api": 8, "requires": []}, "requires must be"),
                               ({"minFirmware": None, "api": 8, "requires": ["gaming", "gaming"]}, "requires must be"),
