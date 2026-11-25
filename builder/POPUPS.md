@@ -23,5 +23,5 @@ it was and leave `api` out, so older boards still install the app.
 ## Testing in the Lua host
 
 The dev kit's native runtime (`mooboard.native.Runtime`) takes the ask with `popup()`, which returns
-`{"at", "seconds", "every"}` or None, and `popup_done()`. Raise a frame by adding `"popup": True` to its ctx.
+`{"at", "seconds", "every"}` or None, with `"live": True` on a `popup.live` ask, and `popup_done()`. Raise a frame by adding `"popup": True` to its ctx.
 `tests/test_v047_nudges.py` (NudgesPopsUp) shows both. Point `DEVKIT` at a dev kit built from firmware 0.4.7 or later.
