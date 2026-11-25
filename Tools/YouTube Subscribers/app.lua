@@ -3,8 +3,8 @@
 -- the other by handle, each 1 unit of the key's 10,000 a day, about 200 a day together + the board's Lua has no string
 -- patterns, so the text helpers walk the characters
 local DAY = {
-  number = {255, 255, 255}, label = {170, 170, 170}, words = {220, 220, 220}, bell = {64, 210, 190},
-  ring = {40, 120, 110}, stale = {255, 149, 0},
+  number = {255, 255, 255}, label = {170, 170, 170}, words = {220, 220, 220}, red = {255, 0, 51}, play = {255, 255, 255},
+  stale = {255, 149, 0},
 }
 local ROLL_MS = 1200
 local NO_KEY = "configure the source credentials"
@@ -112,24 +112,16 @@ local function reading()
   return nil, "Waiting for YouTube", {"WAITING FOR", "YOUTUBE"}
 end
 
--- the store's own mark, a teal bell that swings, its clapper a beat behind, never another brand's logo
-local BELL = {{5, 1}, {6, 2}, {7, 3}, {8, 4}, {9, 4}, {10, 5}, {11, 5}, {12, 5}, {13, 5}, {14, 5}, {15, 6}, {16, 6},
-  {17, 6}, {18, 7}, {19, 9}, {20, 9}}   -- each row and its half width either side of x 16
-local function bell(ctx)
-  local ms = ctx.monoMs
-  local swing = math.floor(2 * math.sin(ms / 260) + 0.5)
-  local lag = math.floor(2 * math.sin(ms / 260 - 0.9) + 0.5)
-  local c = paint(DAY.bell, ctx)
-  for _, row in ipairs(BELL) do
-    local y, half = row[1], row[2]
-    screen.rect(16 - half + math.floor(swing * (y - 5) / 15 + 0.5), y, 2 * half, 1, c, true)
-  end
-  screen.rect(14 + lag, 22, 4, 2, c, true)
-  screen.rect(15 + lag, 24, 2, 1, c, true)
-  if swing ~= 0 then
-    local r, x = paint(DAY.ring, ctx), swing > 0 and 27 or 4
-    screen.line(x, 9, x, 12, r)
-    screen.line(x + (swing > 0 and -1 or 1), 6, x + (swing > 0 and -1 or 1), 7, r)
+-- a red play button that glows
+local function mark(ctx)
+  local c = paint(DAY.red, ctx, 0.9 + 0.1 * math.sin(ctx.monoMs / 400))
+  screen.rect(8, 8, 16, 16, c, true)
+  screen.rect(7, 9, 18, 14, c, true)
+  screen.rect(6, 10, 20, 12, c, true)
+  local w = paint(DAY.play, ctx)
+  for i = 0, 5 do
+    screen.rect(14, 10 + i, i + 1, 1, w, true)
+    screen.rect(14, 21 - i, i + 1, 1, w, true)
   end
 end
 
@@ -145,7 +137,7 @@ end
 
 return {
   frame = function(ctx)
-    bell(ctx)
+    mark(ctx)
     local value, unit, label, stale = reading()
     if value == nil then
       state.count = unit
