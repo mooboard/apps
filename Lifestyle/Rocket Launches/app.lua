@@ -1,14 +1,28 @@
--- rocket launch pad + launch library 2 upcoming list
+-- rocket launches + launch library 2 upcoming list
 local DONE = {Success = true, Failure = true, ["Partial Failure"] = true}
 local FLYING = {Go = true, ["In Flight"] = true, Success = true}
 local EXACT = {SEC = true, MIN = true, HR = true}
 local MONTHS = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"}
 local STATUS = {Go = {"GO", "#34c759"}, TBC = {"TBC", "#ffb81c"}, TBD = {"TBD", "#6f8793"},
                 Hold = {"HOLD", "#ff3b30"}, ["In Flight"] = {"UP", "#3caaff"}}
+-- placeholders for a name
+local BLANK = {[""] = true, tbd = true, tba = true, tbc = true, ["n/a"] = true, none = true, ["?"] = true, ["-"] = true}
+-- US sites without USA
+local US = {"White Sands", "Edwards Air Force Base", "Kwajalein"}
+-- better known site names
+local SITES = {{"Cape Canaveral", "Canaveral"}, {"Kwajalein", "Kwajalein"}, {"Pacific Spaceport", "Kodiak"},
+               {"Starbase", "Starbase"}}
+local TAILS = {" Satellite Launch Center", " Space Launch Site", " Space Centre", " Space Center", " Cosmodrome",
+               " Spaceport", " Launch Complex", " Flight Facility", " Air Force Base", " Missile Range", " SFS", " SFB"}
+local LANDS = {["People's Republic of China"] = "China", ["Republic of Kazakhstan"] = "Kazakhstan",
+               ["Russian Federation"] = "Russia"}
+-- hold, lead, liftoff seconds
+local HOLD, LEAD, LIFT = 960, 900, 8
+local NO_HOLD = {Hold = true, TBD = true}
 
 -- size 6 advances, most capitals 7 and digits 6
 local W6 = {E = 6, F = 6, L = 6, P = 6, S = 6, T = 6, Y = 6, Z = 6, I = 3, J = 4, M = 8, O = 8, Q = 8, W = 10,
-            [" "] = 3, [":"] = 3, ["."] = 3, ["-"] = 5, ["/"] = 4, ["+"] = 6}
+            [" "] = 3, [":"] = 3, ["."] = 3, [","] = 3, ["-"] = 5, ["/"] = 4, ["+"] = 6}
 for d = 0, 9 do W6[tostring(d)] = 6 end
 
 local function width6(s)
@@ -87,6 +101,78 @@ local function words(sec)
   return ((sec + 59) // 60) .. " min"
 end
 
+-- where word starts in s
+local function at(s, word)
+  local n = #word
+  for i = 1, #s - n + 1 do
+    if string.sub(s, i, i + n - 1) == word then return i end
+  end
+  return nil
+end
+
+-- nil for a placeholder
+local function known(s)
+  if type(s) ~= "string" then return nil end
+  local a, b = 1, #s
+  while a <= b and string.sub(s, a, a) == " " do a = a + 1 end
+  while b >= a and string.sub(s, b, b) == " " do b = b - 1 end
+  s = string.sub(s, a, b)
+  local low = string.lower(s)
+  if BLANK[low] or string.sub(low, 1, 7) == "unknown" then return nil end
+  return s
+end
+
+local usOf = {}
+
+local function us(loc)
+  local hit = usOf[loc]
+  if hit == nil then
+    hit = string.sub(loc, -5) == ", USA"
+    for i = 1, #US do hit = hit or at(loc, US[i]) ~= nil end
+    usOf[loc] = hit
+  end
+  return hit
+end
+
+-- a short launch site
+local function site(loc)
+  loc = known(loc)
+  if not loc then return nil end
+  local cut = at(loc, ", ")
+  local name, land = cut and string.sub(loc, 1, cut - 1) or loc, nil
+  for i = #loc - 1, 1, -1 do
+    if string.sub(loc, i, i + 1) == ", " then land = string.sub(loc, i + 2) break end
+  end
+  local short = nil
+  for i = 1, #SITES do
+    if at(loc, SITES[i][1]) then short = SITES[i][2] break end
+  end
+  if not short then
+    for i = 1, #TAILS do
+      local t = at(name, TAILS[i])
+      if t and t > 1 then name = string.sub(name, 1, t - 1) end
+    end
+  end
+  name = fit(string.upper(short or name), 85)
+  if land then
+    local both = name .. ", " .. string.upper(LANDS[land] or land)
+    if width6(both) <= 85 then return both end
+  end
+  return name
+end
+
+-- the line under the countdown
+local function under(r, half)
+  local line = known(r.mission) or known(half) or site(r.location) or known(r.pad)
+  if not line then
+    local o = r.orbit
+    line = known(type(o) == "table" and (o.abbrev or o.name) or o) or ""
+  end
+  return fit(string.upper(line), 85)
+end
+
+local lineOf = {}
+
 -- the launch to show, skipping done, scrubbed, and other places
 local function pick(now)
   local feed = data.launches
@@ -98,15 +184,16 @@ local function pick(now)
     local net = type(r) == "table" and epoch(r.net)
     local st = type(r) == "table" and type(r.status) == "table" and r.status.abbrev or "TBD"
     local loc = type(r) == "table" and type(r.location) == "string" and r.location or ""
-    local here = settings.where ~= "United States" or string.sub(loc, -3) == "USA"
+    local here = settings.where ~= "United States" or us(loc)
     if net and here and not (DONE[st] and now > net + 600) then
       local late = now - net
       if late < 0 or (late < 600 and FLYING[st]) then
-        local rocket, mission = halves(type(r.name) == "string" and r.name or "LAUNCH")
-        if type(r.mission) == "string" and r.mission ~= "" then mission = r.mission end
+        local rocket, half = halves(type(r.name) == "string" and r.name or "LAUNCH")
         local prec = type(r.net_precision) == "table" and r.net_precision.abbrev or "MIN"
-        return {net = net, status = st, rocket = rocket, mission = mission, exact = EXACT[prec] == true,
-                id = tostring(r.id or r.name)}, true
+        local id = tostring(r.id or r.name)
+        local key = id .. tostring(r.last_updated) .. loc
+        if lineOf.key ~= key then lineOf = {key = key, text = under(r, half)} end
+        return {net = net, status = st, rocket = rocket, line = lineOf.text, exact = EXACT[prec] == true, id = id}, true
       end
     end
   end
@@ -188,6 +275,32 @@ local function liftoff(ctx, s)
 end
 
 local launchAt = {}
+-- false until first told
+local asked = false
+local upSince, handed = nil, false
+
+-- asks for the hold
+local function hold(ctx, l, have, now)
+  if not (popup and popup.live) then return end
+  local want = nil
+  if settings.final ~= false and l and l.exact and not NO_HOLD[l.status] and now < l.net + LIFT then
+    want = l.net - LEAD
+  end
+  if ctx.popup then
+    upSince = upSince or ctx.monoMs
+    local over = have and (not want or want > now)
+    if (over or (not have and ctx.monoMs - upSince > 20000)) and not handed then
+      popup.done()
+      handed = true
+    end
+  else
+    upSince, handed = nil, false
+  end
+  if have and want ~= asked then
+    if want then popup.live(want, HOLD) else popup.clear() end
+    asked = want
+  end
+end
 
 local function sayWait(ctx, words2)
   screen.text("NEXT LAUNCH", 40, 13, 6, "#6f8793")
@@ -200,6 +313,7 @@ return {
     local now = ctx.epochSec
     local feed = data.launches
     local l, have = pick(now)
+    hold(ctx, l, have, now)
     stars(ctx)
     ground()
     if not l then
@@ -243,7 +357,7 @@ return {
         screen.text(MONTHS[m] .. " " .. day, 40, 22, 11, "#ffffff")
       end
     end
-    screen.text(fit(string.upper(l.mission), 85), 40, 29, 6, "#3caaff")
+    screen.text(l.line, 40, 29, 6, "#3caaff")
     if feed and feed.status ~= "ok" and feed.status ~= nil and feed.status ~= "loading" then
       screen.pixel(125, 2, "#ff9500")
     end

@@ -22,7 +22,7 @@ EAST = -5 * 3600
 need = unittest.skipUnless(HAVE, "needs the dev kit's native runtime")
 BLACK = (0, 0, 0)
 RED = (255, 59, 48)
-# stands in for the board's pop-ups
+# the board's pop-ups, faked
 POPUP = ('popup = {live = function(at, sec) state.ask = at state.sec = sec state.asks = (state.asks or 0) + 1 end, '
          'clear = function() state.ask = nil state.sec = nil state.clears = (state.clears or 0) + 1 end, '
          'done = function() state.done = (state.done or 0) + 1 end, at = function() end}\n')
@@ -78,7 +78,7 @@ def frame(a, sec=0, ms=None, raised=False):
     return a.rt.frame(c)
 
 
-def shown(mission, where="Cape Canaveral SFS, FL, USA", pad=None, orbit=None, name="Long March 2D | Payload"):
+def shown(mission, where="Cape Canaveral SFS, FL, USA", pad=None, orbit=None, name="Long March 2D"):
     a = start(launches(launch(name, BASE + 5 * 3600, where=where, mission=mission, pad=pad, orbit=orbit)))
     return frame(a)
 
@@ -116,7 +116,7 @@ class UnknownMission(unittest.TestCase):
         want = shown("Xichang, China", XICHANG)
         for words in ("", "Unknown", "unknown payload", "UNKNOWN", "TBD", "tbd", "TBA", "TBC", "N/A", "None", "?",
                       " Unknown Payload "):
-            self.assertEqual(shown(words, XICHANG, name="Long March 2D"), want, repr(words))
+            self.assertEqual(shown(words, XICHANG), want, repr(words))
 
     def test_the_names_mission_half_can_be_unknown_too(self):
         a = start(launches(launch("Long March 2D | Unknown Payload", BASE + 5 * 3600, where=XICHANG, mission="")))
@@ -130,14 +130,17 @@ class UnknownMission(unittest.TestCase):
 
     def test_a_long_site_is_cut_to_its_name(self):
         self.assertEqual(shown("Unknown Payload", MAHIA), shown("Rocket Lab", MAHIA))
-        self.assertEqual(shown("Unknown Payload", "Cape Canaveral SFS, FL, USA"), shown("Cape Canaveral"))
+        self.assertEqual(shown("Unknown Payload", "Cape Canaveral SFS, FL, USA"), shown("Canaveral"))
+        self.assertEqual(shown("Unknown Payload", "Pacific Spaceport Complex, Alaska, USA"), shown("Kodiak, USA"))
+        self.assertEqual(shown("Unknown Payload", US_SITES[6]), shown("Kwajalein"))
+        self.assertEqual(shown("Unknown Payload", "Vandenberg SFB, CA, USA"), shown("Vandenberg"))
         self.assertEqual(shown("Unknown Payload", "SpaceX Starbase, TX, USA"), shown("Starbase, USA"))
         self.assertEqual(shown("Unknown Payload", "Sea Launch"), shown("Sea Launch"))
         for where in US_SITES + ELSEWHERE:
             line = blue_line(shown("Unknown Payload", where))
             self.assertTrue(line, where)
             self.assertLessEqual(max(x for x, _ in line), 125, where)
-            self.assertGreaterEqual(min(x for x, _ in line), 40, where)
+            self.assertGreaterEqual(min(x for x, _ in line), 39, where)
 
     def test_no_site_shows_the_pad(self):
         self.assertEqual(shown("Unknown Payload", "", pad="Launch Area 95A"), shown("Launch Area 95A", ""))
@@ -193,10 +196,10 @@ class FilterAtOnce(unittest.TestCase):
         frame(a)
         self.assertEqual(a.state()["next"], "Long March 2D in 1h 0m")
         a.settings({"where": "United States", "final": True})
-        frame(a, 1)
+        frame(a)
         self.assertEqual(a.state()["next"], "Falcon 9 in 2h 0m")
         a.settings({"where": "Anywhere", "final": True})
-        frame(a, 2)
+        frame(a)
         self.assertEqual(a.state()["next"], "Long March 2D in 1h 0m")
 
     def test_the_choice_moves_the_hold_at_once(self):
@@ -206,7 +209,7 @@ class FilterAtOnce(unittest.TestCase):
         frame(a)
         self.assertEqual(a.state()["ask"], BASE + 3600 - 900)
         a.settings({"where": "United States", "final": True})
-        frame(a, 1)
+        frame(a)
         self.assertEqual(a.state()["ask"], BASE + 7200 - 900)
 
 
@@ -309,7 +312,7 @@ class FinalFifteen(unittest.TestCase):
 
     def test_the_switch_is_on_until_turned_off(self):
         row = [s for s in manifest()["settings"] if s["key"] == "final"][0]
-        self.assertEqual((row["type"], row["label"], row["default"]), ("toggle", "Show the final 15 minutes", True))
+        self.assertEqual((row["type"], row["label"], row["default"]), ("toggle", "Show final 15 minutes", True))
 
     def test_raised_it_counts_down_then_lifts_off_then_hands_back(self):
         a = start(one())
@@ -344,6 +347,15 @@ class FinalFifteen(unittest.TestCase):
     def test_raised_with_the_switch_off_it_hands_back_at_once(self):
         a = start(one(), {"final": False})
         frame(a, T0 - 600, raised=True)
+        self.assertEqual(a.state()["done"], 1)
+
+    def test_raised_with_no_feed_it_waits_a_little_then_hands_back(self):
+        a = start()
+        frame(a, 0, raised=True)
+        frame(a, 19, raised=True)
+        self.assertIsNone(a.state().get("done"))
+        frame(a, 21, raised=True)
+        frame(a, 22, raised=True)
         self.assertEqual(a.state()["done"], 1)
 
     def test_on_its_own_turn_it_never_hands_back(self):

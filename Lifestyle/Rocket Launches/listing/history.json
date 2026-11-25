@@ -1,0 +1,4 @@
+[
+  {"version": "1.1", "date": "2026-11-25", "notes": "Now named Rocket Launches. On boards with the newest software, the final 15 minutes before a launch take over the screen. A launch with no mission name shows its launch site, and United States covers every US site. The icon's rocket has a red nose cone."},
+  {"version": "1.0", "date": "2026-11-24", "notes": "First release. The next rocket launch with its countdown, and a liftoff on your board when it goes."}
+]

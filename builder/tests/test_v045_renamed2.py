@@ -18,7 +18,7 @@ if HAVE:
     sys.path.insert(0, HOST)
     import host
 
-ROCKET, SCOPE, CASSETTE, UPTIME = ("Lifestyle/Rocket Launch Pad", "Ambiance/Oscilloscope",
+ROCKET, SCOPE, CASSETTE, UPTIME = ("Lifestyle/Rocket Launches", "Ambiance/Oscilloscope",
                                    "Ambiance/Vintage Cassette Deck", "Tools/Uptime")
 APPS = (ROCKET, SCOPE, CASSETTE, UPTIME)
 LED_APPS = (ROCKET, UPTIME)
@@ -359,7 +359,7 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             row = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((row["format"], row["runtime"], row["version"], row["minFirmware"]),
-                             (3, "lua54", "1.0.1" if folder == CASSETTE else "1.0.0", "0.4.4"), folder)
+                             (3, "lua54", {CASSETTE: "1.0.1", ROCKET: "1.1.0"}.get(folder, "1.0.0"), "0.4.4"), folder)
 
     def test_home_icons_only_where_home_shows_them(self):
         for folder in APPS:
@@ -400,9 +400,9 @@ class RenamedStoreRules(unittest.TestCase):
     def test_history_starts_at_one_point_oh(self):
         for folder in APPS:
             rows = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(rows), 1, folder)
-            self.assertEqual(rows[0]["version"], "1.0", folder)
-            self.assertTrue(rows[0]["notes"].startswith("First release."), folder)
+            self.assertEqual(len(rows), 2 if folder == ROCKET else 1, folder)
+            self.assertEqual(rows[-1]["version"], "1.0", folder)
+            self.assertTrue(rows[-1]["notes"].startswith("First release."), folder)
 
 
 class RenamedIcons(unittest.TestCase):
