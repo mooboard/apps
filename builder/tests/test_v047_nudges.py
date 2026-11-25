@@ -291,7 +291,7 @@ class NudgesStoreRules(unittest.TestCase):
 
     def test_the_committed_listings_are_the_folders_own(self):
         listed = json.loads((ROOT / "listings.json").read_text(encoding="utf-8"))["apps"]["nudges"]
-        self.assertEqual(listed["history"][0]["version"], "1.1")
+        self.assertEqual(listed["history"][0]["version"], "1.2")
 
 
 class NudgesLedIcon(unittest.TestCase):
