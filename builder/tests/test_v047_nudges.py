@@ -1,4 +1,4 @@
-"""Nudges 1.1 (0.4.7): one app for water and for sitting and standing. The store's rules and the LED icon need
+"""Nudges 1.1 and 1.2 (0.4.7): one app for water and for sitting and standing. The store's rules and the LED icon need
 nothing but Pillow, and the app runs in the board's own Lua host (the dev kit's native runtime) + set DEVKIT and
 STORE_APPS_HOST or those tests skip, as test_v044_apps.py does."""
 import json
@@ -231,9 +231,10 @@ class NudgesStoreRules(unittest.TestCase):
         import build
         self.build = build
 
-    def test_the_store_builds_it_at_one_point_one(self):
+    def test_the_store_builds_it_at_one_point_two(self):
         row, icon, body, boards, kind, extra = self.build.load_app(ROOT, "Lifestyle", "Nudges")
-        self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", "1.1.0"))
+        self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", "1.2.0"))
+        self.assertEqual(manifest()["minFirmware"], "0.4.1")   # older boards keep it
         self.assertEqual(manifest()["sources"], [])
 
     def test_four_settings_and_no_more(self):
@@ -263,9 +264,9 @@ class NudgesStoreRules(unittest.TestCase):
         keys = re.findall(r'input\.control == "([a-z_]+)"', lua)
         self.assertEqual(sorted(keys), ["drank", "moved", "snooze"])
 
-    def test_history_is_one_point_one_then_one_point_oh(self):
+    def test_history_is_one_point_two_then_one_point_one_then_one_point_oh(self):
         rows = json.loads((NUDGES / "listing/history.json").read_text(encoding="utf-8"))
-        self.assertEqual([r["version"] for r in rows], ["1.1", "1.0"])
+        self.assertEqual([r["version"] for r in rows], ["1.2", "1.1", "1.0"])
 
     def test_public_text_has_no_em_dash_capital_mooboard_or_colon_in_a_sentence(self):
         for name in ("mooboard.json", "README.md", "listing/history.json"):
@@ -366,6 +367,70 @@ class NudgesLedIcon(unittest.TestCase):
             self.assertTrue(all(f[base][x] == wall for x in range(lo, hi + 1)), i)
             water = [[x for x in range(12) if f[y][x] == (60, 170, 255)] for y in range(12)]
             self.assertTrue(all(w == list(range(lo + 1, hi)) for w in water if w), i)
+
+
+def raised(a, minutes, ms=0, hour=14, night=False):
+    """a frame of Nudges raised as a pop-up"""
+    return a.rt.frame(dict(host.ctx(ms=ms, epoch=BASE + int(minutes * 60), hour=hour, night=night), popup=True))
+
+
+def asked(a):
+    return a.rt.popup()
+
+
+@need
+class NudgesPopsUp(unittest.TestCase):
+    """1.2 asks the board to raise it at its next nudge and hands back when the nudge is done"""
+
+    def test_it_asks_for_its_next_nudge(self):
+        a = start({"show": "Water"})
+        self.assertEqual(asked(a), {"at": BASE + 3600, "seconds": 10, "every": 3600})
+        b = start()
+        self.assertEqual(asked(b), {"at": BASE + 45 * 60, "seconds": 10, "every": 45 * 60})
+
+    def test_snooze_moves_the_ask(self):
+        a = start({"show": "Water"})
+        asked(a)
+        frame(a, 55)
+        a.press("snooze")
+        frame(a, 55, ms=100)
+        self.assertEqual(asked(a)["at"], BASE + 65 * 60)
+
+    def test_quiet_hours_move_it_a_full_interval_past_their_end(self):
+        a = start({"show": "Water", "water": "2 hours"}, hour=21)
+        # 9:05 pm plus two hours is quiet, so 7 am plus two hours
+        self.assertEqual(asked(a)["at"], BASE + (2 * 3600 + 55 * 60) + 9 * 3600)
+        b = start({"show": "Water", "water": "2 hours", "quiet": "Night mode"}, hour=21)
+        self.assertEqual(asked(b)["at"], BASE + 2 * 3600)   # the board's night keeps it away
+
+    def test_raised_it_plays_sounds_once_then_hands_back(self):
+        a = start({"show": "Water"})
+        asked(a)
+        raised(a, 60, ms=10000)
+        self.assertEqual(heard(a), ["bonus"])
+        self.assertFalse(a.rt.popup_done())
+        for ms in range(10100, 15000, 100):
+            raised(a, 60, ms=ms)
+        self.assertFalse(a.rt.popup_done())
+        raised(a, 60, ms=15100)
+        self.assertTrue(a.rt.popup_done())
+        self.assertEqual(asked(a)["at"], BASE + 60 * 60 + 15 + 3600)
+
+    def test_raised_with_nothing_due_it_hands_back_at_once(self):
+        a = start({"show": "Water"})
+        a.press("drank")
+        raised(a, 30, ms=10000)
+        self.assertTrue(a.rt.popup_done())
+
+    def test_boards_without_pop_ups_play_it_on_its_turn(self):
+        values = {s["key"]: s["default"] for s in manifest()["settings"]}
+        values["show"] = "Water"
+        a = host.App.__new__(host.App)
+        a.rt = host.Runtime(b"popup = nil\n" + HEARD.encode() + (NUDGES / "app.lua").read_bytes(), values, None)
+        frame(a, 0)
+        frame(a, 61, ms=10000)
+        self.assertEqual(left(a)[0], "now")
+        self.assertEqual(heard(a), ["bonus"])
 
 
 if __name__ == "__main__":
