@@ -271,15 +271,15 @@ class YouTubeSubscribersApp(unittest.TestCase):
         self.assertEqual(a.state()["count"], "2.56M subscribers")
         self.assertEqual(host.at(rgb, 126, 2), STALE)
 
-    def test_the_bell_is_teal_and_rings(self):
-        """the store's own mark, a bell, and never a red play button like YouTube's logo"""
+    def test_the_mark_is_a_red_play_button_that_glows(self):
         a = app(YOUTUBE, youtube_feeds(), self.ID)
         shots = [region(frame(a, ms), 2, 30) for ms in range(3000, 6000, 250)]
         self.assertGreater(len(set(map(tuple, shots))), 1)
-        self.assertGreater(len([p for p in shots[0] if teal(p)]), 60)
         for feeds in (youtube_feeds(), None):
-            rgb = frame(app(YOUTUBE, feeds, self.ID))
-            self.assertEqual([p for p in host.lit(rgb) if youtube_red(p)], [])
+            mark = region(frame(app(YOUTUBE, feeds, self.ID)), 2, 30)
+            self.assertGreater(len([p for p in mark if youtube_red(p)]), 200)
+            self.assertGreater(len([p for p in mark if min(p) > 200]), 30)
+            self.assertEqual([p for p in mark if teal(p)], [])
 
     def test_night_is_dim(self):
         for feeds in (youtube_feeds(), None):
@@ -318,7 +318,7 @@ class CounterStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", "Tools"), folder)
-            self.assertEqual((man["version"], man["minFirmware"]), ("1.0.0", "0.4.4"), folder)
+            self.assertEqual((man["version"], man["minFirmware"]), ("1.0.1", "0.4.4"), folder)
 
     def test_github_reads_public_endpoints_with_no_key_and_minds_the_rate_limit(self):
         man = self.man(GITHUB)
@@ -445,10 +445,11 @@ class CounterLedIcons(unittest.TestCase):
         gold = lambda p: p[0] > 200 and p[1] > 150 and p[2] < 90
         self.assertTrue(all(sum(1 for p in f if gold(p)) >= 9 for f in self.frames(GITHUB)))
 
-    def test_youtube_subscribers_is_a_teal_bell_and_no_red_in_any_frame(self):
+    def test_youtube_subscribers_is_a_red_play_button_in_every_frame(self):
         for f in self.frames(YOUTUBE):
-            self.assertGreaterEqual(sum(1 for p in f if teal(p)), 30)
-            self.assertFalse([p for p in f if youtube_red(p)])
+            self.assertGreaterEqual(sum(1 for p in f if youtube_red(p)), 50)
+            self.assertEqual(sum(1 for p in f if min(p) > 200), 12)
+            self.assertFalse([p for p in f if teal(p)])
 
 
 if __name__ == "__main__":
