@@ -31,6 +31,19 @@ local function fit6(s, room)
   return s
 end
 
+-- size 13's advances, digits all alike
+local W13 = {[","] = 4, ["."] = 4, M = 16, B = 12}
+local function width13(s)
+  local w = -1
+  for i = 1, #s do w = w + (W13[s:sub(i, i)] or 11) end
+  return w
+end
+-- size 8 width of each pair of waiting words, by its first
+local W8 = {["WAITING FOR"] = 75, ["CHECK THE"] = 65, ["REPO IS"] = 80, ["REPO NOT"] = 58}
+-- each mark's first and last column
+local MARK = {Followers = {8, 26}, Stars = {3, 26}, Streak = {9, 21}}
+local GAP = 7
+
 local function commas(n)
   local s, out = tostring(n), ""
   for i = 1, #s do
@@ -143,15 +156,15 @@ local function person(cx, c)
   screen.rect(cx - 3, 15, 7, 1, c, true)
   screen.rect(cx - 4, 16, 9, 6, c, true)
 end
-local function followers(ctx)
-  person(20, paint(DAY.back, ctx))
-  person(12, paint(DAY.person, ctx))
+local function followers(ctx, ox)
+  person(20 + ox, paint(DAY.back, ctx))
+  person(12 + ox, paint(DAY.person, ctx))
   local t = ctx.monoMs % 3000
   if t < 1500 then
     local y = 9 - t // 300
     local g = paint(DAY.green, ctx, 1 - t / 3000)
-    screen.line(24, y, 26, y, g)
-    screen.line(25, y - 1, 25, y + 1, g)
+    screen.line(24 + ox, y, 26 + ox, y, g)
+    screen.line(25 + ox, y - 1, 25 + ox, y + 1, g)
   end
 end
 
@@ -160,12 +173,13 @@ local STAR = {
   ".....##.....",
   ".....##.....",
   "....####....",
+  "############",
   ".##########.",
   "..########..",
   "...######...",
-  "...######...",
+  "..########..",
   "..###..###..",
-  "..##....##..",
+  ".###....###.",
   ".##......##.",
 }
 local RUNS = {}
@@ -175,47 +189,47 @@ for row = 1, #STAR do
     if line:sub(x, x) == "#" then
       local stop = x
       while stop < #line and line:sub(stop + 1, stop + 1) == "#" do stop = stop + 1 end
-      RUNS[#RUNS + 1] = {3 + 2 * (x - 1), 3 + 2 * row, 2 * (stop - x + 1)}
+      RUNS[#RUNS + 1] = {3 + 2 * (x - 1), 2 + 2 * row, 2 * (stop - x + 1)}
       x = stop + 1
     else
       x = x + 1
     end
   end
 end
-local function stars(ctx)
+local function stars(ctx, ox)
   local glow = 0.85 + 0.15 * math.sin(ctx.monoMs / 400)
   local c = paint(DAY.gold, ctx, glow)
-  for _, run in ipairs(RUNS) do screen.rect(run[1], run[2], run[3], 2, c, true) end
-  local spots = {{3, 4}, {26, 4}, {26, 25}, {3, 25}}
+  for _, run in ipairs(RUNS) do screen.rect(run[1] + ox, run[2], run[3], 2, c, true) end
+  local spots = {{4, 4}, {25, 4}, {25, 25}, {4, 25}}
   local spot = spots[(ctx.monoMs // 500) % 4 + 1]
+  local x, y = spot[1] + ox, spot[2]
   local s = paint(DAY.spark, ctx)
-  screen.pixel(spot[1], spot[2], s)
-  screen.pixel(spot[1] - 1, spot[2], paint(DAY.spark, ctx, 0.4))
-  screen.pixel(spot[1] + 1, spot[2], paint(DAY.spark, ctx, 0.4))
-  screen.pixel(spot[1], spot[2] - 1, paint(DAY.spark, ctx, 0.4))
-  screen.pixel(spot[1], spot[2] + 1, paint(DAY.spark, ctx, 0.4))
+  screen.pixel(x, y, s)
+  screen.pixel(x - 1, y, paint(DAY.spark, ctx, 0.4))
+  screen.pixel(x + 1, y, paint(DAY.spark, ctx, 0.4))
+  screen.pixel(x, y - 1, paint(DAY.spark, ctx, 0.4))
+  screen.pixel(x, y + 1, paint(DAY.spark, ctx, 0.4))
 end
 
--- a flame in three colors, its tip swaying and its tongues flickering
-local function tongue(mid, top, bottom, half, sway, c)
-  for y = top, bottom do
-    local w = math.floor((y - top) * half / (bottom - top) + 0.5)
-    local x = mid + math.floor(sway * (bottom - y) / (bottom - top) + 0.5)
-    screen.line(x - w, y, x + w, y, c)
+-- a teardrop flame in three colors, eight steps to a loop
+local HALF = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6, 6, 6, 5, 5, 4, 3}   -- half widths, tip to base
+local SWAY = {0, 1, 1, 0, 0, -1, -1, 0}
+local DIP = {0, 0, 1, 0, 0, 0, 1, 0}
+local function layer(cx, first, trim, lean, c)
+  for r = first, #HALF - 1 do
+    local w = HALF[r + 1] - trim
+    if w >= 0 then
+      local x = cx + math.floor(lean * math.max(0, 10 - r) / 10 + 0.5)
+      screen.line(x - w, 5 + r, x + w, 5 + r, c)
+    end
   end
 end
-local function flame(ctx)
-  local ms = ctx.monoMs
-  local sway = math.floor(2 * math.sin(ms / 170) + 0.5)
-  local outer, mid, core = paint(DAY.outer, ctx), paint(DAY.flame, ctx), paint(DAY.core, ctx)
-  screen.circle(15, 20, 6, outer)
-  tongue(15, 5, 20, 6, sway, outer)
-  tongue(10, 10 + (ms // 140) % 3, 17, 2, -1, outer)
-  tongue(20, 12 - (ms // 110) % 3, 17, 2, 1, outer)
-  screen.circle(15, 21, 4, mid)
-  tongue(15, 11, 21, 4, sway // 2, mid)
-  screen.circle(15, 23, 2, core)
-  screen.line(15, 18 + (ms // 120) % 2, 15, 23, core)
+local function flame(ctx, ox)
+  local step = (ctx.monoMs // 200) % 8 + 1
+  local lean, dip = SWAY[step], DIP[step]
+  layer(15 + ox, dip, 0, lean, paint(DAY.outer, ctx))
+  layer(15 + ox, 6 + dip, 2, lean / 2, paint(DAY.flame, ctx))
+  layer(15 + ox, 13 - dip, 4, 0, paint(DAY.core, ctx))
 end
 
 local roll = {from = 0, to = nil, at = 0}
@@ -231,19 +245,26 @@ end
 return {
   frame = function(ctx)
     local show = settings.show
-    if show == "Stars" then stars(ctx) elseif show == "Streak" then flame(ctx) else followers(ctx) end
+    local mark = MARK[show] or MARK.Followers
     local value, unit, label, stale = reading()
+    -- the widest line of words
+    local wide
+    if value == nil then wide = W8[label[1]] or 75 else wide = math.max(width13(short(value)), width6(label) - 1) end
+    local tx = mark[2] + GAP
+    local ox = (128 - (tx + wide - mark[1])) // 2 - mark[1]
+    tx = tx + ox
+    if show == "Stars" then stars(ctx, ox) elseif show == "Streak" then flame(ctx, ox) else followers(ctx, ox) end
     if value == nil then
       state.count = unit
-      screen.text(label[1], 33, 14, 8, paint(DAY.words, ctx))
-      screen.text(label[2], 33, 25, 8, paint(DAY.words, ctx))
+      screen.text(label[1], tx, 14, 8, paint(DAY.words, ctx))
+      screen.text(label[2], tx, 25, 8, paint(DAY.words, ctx))
       roll.to = nil
       return
     end
     local plural = (value == 1 or unit == "day streak") and unit or unit .. "s"
     state.count = short(value) .. " " .. plural
-    screen.text(short(rolled(value, ctx.monoMs)), 33, 17, 13, paint(DAY.number, ctx))
-    screen.text(label, 33, 27, 6, paint(DAY.label, ctx))
+    screen.text(short(rolled(value, ctx.monoMs)), tx, 17, 13, paint(DAY.number, ctx))
+    screen.text(label, tx, 27, 6, paint(DAY.label, ctx))
     if stale then screen.pixel(126, 2, paint(DAY.stale, ctx)) end
   end
 }
