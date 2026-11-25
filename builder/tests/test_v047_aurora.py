@@ -25,11 +25,12 @@ SCALES = json.loads((FIX / "noaa-scales.json").read_text(encoding="utf-8"))
 BASE = 1795100000   # 2:05 pm on the board
 HOUR, DAY = 3600, 86400
 EVENING = BASE + 5 * HOUR + 55 * 60   # 8 pm that day
-BOSTON, FAIRBANKS, MIAMI = (42.35, -71.06), (64.84, -147.72), (25.76, -80.19)
+BOSTON, FAIRBANKS, MIAMI, HOBART = (42.35, -71.06), (64.84, -147.72), (25.76, -80.19), (-42.88, 147.33)
 # the columns' centers, between two dots
 NOW_C, TONIGHT_C, PITCH = 63, 105, 42
 SCENE_END = 41
-LABELS, NUMBERS, FOOT = (1, 7), (8, 22), (24, 29)   # rows, with the font's stray dots
+LABELS, NUMBERS, FOOT = (1, 6), (9, 21), (24, 29)   # rows
+GAPS = (7, 8, 22, 23, 30)
 READINGS = [n / 10 for n in range(0, 91)]
 
 
@@ -83,10 +84,6 @@ def rows_of(dots):
     return min(ys), max(ys)
 
 
-def white(p):
-    return min(p) > 200
-
-
 def needs():
     """a place for every NEED the app can show"""
     out = {}
@@ -112,28 +109,29 @@ class AuroraColumns(unittest.TestCase):
     def test_every_reading_sits_in_the_middle_of_its_column(self):
         for kp in READINGS:
             rgb = frame(start(kp))
-            now = ink(rgb, SCENE_END + 1, 83, NUMBERS, white)
-            tonight = ink(rgb, 84, 127, NUMBERS, white)
+            now = ink(rgb, SCENE_END + 1, 83, NUMBERS)
+            tonight = ink(rgb, 84, 127, NUMBERS)
             self.assertLessEqual(abs(off_center(now, NOW_C)), 1, kp)
             self.assertLessEqual(abs(off_center(tonight, TONIGHT_C)), 1, kp)
 
     def test_the_numbers_share_a_baseline(self):
         for kp in READINGS:
             rgb = frame(start(kp))
-            now = ink(rgb, SCENE_END + 1, 83, NUMBERS, white)
-            tonight = ink(rgb, 84, 127, NUMBERS, white)
+            now = ink(rgb, SCENE_END + 1, 83, NUMBERS)
+            tonight = ink(rgb, 84, 127, NUMBERS)
             self.assertEqual({(x + PITCH, y) for x, y in now}, tonight, kp)
 
-    def test_a_number_and_its_label_never_touch(self):
-        for kp in READINGS:
-            rgb = frame(start(kp))
-            self.assertEqual(ink(rgb, SCENE_END + 1, 127, (7, 7), white), set(), kp)
-            self.assertEqual(ink(rgb, SCENE_END + 1, 127, (23, 23)), set(), kp)
+    def test_two_clear_rows_part_the_labels_the_numbers_and_the_foot(self):
+        for place in (BOSTON, MIAMI, HOBART):
+            for kp in READINGS:
+                rgb = frame(start(kp), place=place)
+                for row in GAPS:
+                    self.assertEqual(ink(rgb, SCENE_END + 1, 127, (row, row)), set(), (place, kp, row))
 
     def test_two_different_readings_keep_their_columns(self):
         rgb = frame(start(0.7, g=1))   # 0.7 now and 5 tonight
-        now = ink(rgb, SCENE_END + 1, 83, NUMBERS, white)
-        tonight = ink(rgb, 84, 127, NUMBERS, white)
+        now = ink(rgb, SCENE_END + 1, 83, NUMBERS)
+        tonight = ink(rgb, 84, 127, NUMBERS)
         self.assertLessEqual(abs(off_center(now, NOW_C)), 1)
         self.assertLessEqual(abs(off_center(tonight, TONIGHT_C)), 1)
         self.assertEqual(rows_of(now)[1], rows_of(tonight)[1])
@@ -393,7 +391,7 @@ class AuroraStoreRules(unittest.TestCase):
 
     def test_one_switch_on_by_default(self):
         self.assertEqual(manifest()["settings"], [{"key": "popup", "type": "toggle",
-                                                   "label": "Pop up when an aurora is likely", "default": True}])
+                                                   "label": "Pop up when likely", "default": True}])
 
     def test_every_pop_up_call_is_guarded(self):
         lua = (AURORA / "app.lua").read_text(encoding="utf-8")

@@ -111,7 +111,7 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", category), folder)
-            version = "1.0.1" if folder == BONSAI else "1.0.0"
+            version = {BONSAI: "1.0.1", AURORA: "1.1.0"}.get(folder, "1.0.0")
             self.assertEqual((man["version"], man["by"], man["boards"]), (version, "mooboard", ["s3", "p4"]), folder)
 
     def test_ids_are_new_to_the_store(self):
@@ -161,9 +161,9 @@ class RenamedStoreRules(unittest.TestCase):
     def test_history_starts_at_one_point_oh(self):
         for folder in APPS:
             rows = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(rows), 1, folder)
-            self.assertEqual((rows[0]["version"], rows[0]["date"]), ("1.0", "2026-11-24"), folder)
-            self.assertTrue(rows[0]["notes"].startswith("First release."), folder)
+            self.assertEqual(len(rows), 2 if folder == AURORA else 1, folder)
+            self.assertEqual((rows[-1]["version"], rows[-1]["date"]), ("1.0", "2026-11-24"), folder)
+            self.assertTrue(rows[-1]["notes"].startswith("First release."), folder)
 
     def test_the_feeds_are_keyless_https_and_small(self):
         aurora = {s["key"]: s for s in self.man(AURORA)["sources"]}

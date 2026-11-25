@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.1",
+    "date": "2026-11-25",
+    "notes": "The numbers line up in two even columns. On boards with the newest software, it pops up when an aurora is likely where you are, once a night."
+  },
+  {
     "version": "1.0",
     "date": "2026-11-24",
     "notes": "First release. The Kp index now and tonight, the Kp your place needs, and an aurora that grows with it."

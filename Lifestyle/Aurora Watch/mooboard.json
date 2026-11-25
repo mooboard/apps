@@ -2,13 +2,16 @@
   "format": 3,
   "id": "aurora-watch",
   "name": "Aurora Watch",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "by": "mooboard",
   "description": "The Kp index now and tonight, and the Kp your place needs to see the aurora.",
   "category": "Lifestyle",
   "runtime": "lua54",
   "minFirmware": "0.4.4",
   "boards": ["s3", "p4"],
+  "settings": [
+    {"key": "popup", "type": "toggle", "label": "Pop up when likely", "default": true}
+  ],
   "controls": [
     {"key": "kp", "type": "readout", "label": "Kp now"},
     {"key": "tonight", "type": "readout", "label": "Tonight"},
