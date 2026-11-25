@@ -4,6 +4,11 @@
 local POLE_LAT, POLE_LON = math.rad(80.7), math.rad(-72.7)   -- the geomagnetic north pole
 local LEVELS = {"#34c759", "#34c759", "#34c759", "#34c759", "#ffd60a", "#ff9500", "#ff3b30", "#ff3b30", "#af52de"}
 local STARS = {{4, 3}, {11, 7}, {19, 2}, {27, 5}, {35, 3}, {8, 12}, {31, 10}, {23, 13}, {38, 8}, {15, 9}}
+local NOW_X, TONIGHT_X = 63, 105   -- column centers
+local INK_LEFT = {0, 1, 1, 0, 0, 1, 0, 0, 0, 0}   -- big digits 0 to 9
+local INK_RIGHT = {10, 9, 9, 9, 10, 10, 10, 9, 10, 9}
+local DAWN, EVENING = 6 * 3600, 20 * 3600
+local SHOW = 6   -- pop-up seconds
 
 local function fmt(v)
   local s = string.format("%.1f", v)
@@ -11,9 +16,43 @@ local function fmt(v)
   return s
 end
 
+-- a dimmed color as one number
 local function hex(r, g, b, k)
-  return string.format("#%02x%02x%02x", math.floor(math.min(255, r * k)), math.floor(math.min(255, g * k)),
-    math.floor(math.min(255, b * k)))
+  r, g, b = r * k, g * k, b * k
+  return ((r < 255 and r or 255) // 1 << 16) | ((g < 255 and g or 255) // 1 << 8) | (b < 255 and b or 255) // 1
+end
+
+-- a big number centered by its ink
+local function number(s, cx, color)
+  local lo = INK_LEFT[tonumber(s:sub(1, 1)) + 1]
+  local hi = (#s == 1 and 0 or 15) + INK_RIGHT[tonumber(s:sub(-1)) + 1]
+  screen.text(s, (2 * cx - lo - hi - 1) // 2, 22, 13, color)
+end
+
+-- the night's number and seconds to evening
+local function night(ctx)
+  local clock = ctx.hour * 3600 + ctx.minute * 60 + (ctx.second or 0)
+  local offset = (clock - ctx.epochSec + 43200) % 86400 - 43200
+  local wait = (clock >= EVENING or clock < DAWN) and 0 or EVENING - clock
+  return (ctx.epochSec + offset - DAWN) // 86400, wait
+end
+
+-- one pop-up a storm
+local function watch(ctx, likely, here)
+  if not likely then state.storm = nil end
+  if not popup then return end
+  local on = likely and settings.popup ~= false
+  if ctx.popup and not on then popup.done() end
+  if not ctx.timeValid then return end
+  local tonight, wait = night(ctx)
+  if ctx.popup and on then state.storm, state.popped, state.asked = true, tonight, nil end
+  if not on or state.storm or state.popped == tonight then
+    if state.asked then popup.clear() end
+    state.asked = nil
+  elseif state.asked ~= tonight then
+    popup.at(ctx.epochSec + (here and 0 or wait), SHOW)
+    state.asked = tonight
+  end
 end
 
 local function maglat(lat, lon)
@@ -88,6 +127,7 @@ return {
     local now = kp_now()
     if not now then
       state.kp, state.tonight = nil, nil
+      if ctx.popup and popup then popup.done() end
       scene(1, ctx.monoMs, k * 0.7)
       screen.text("AURORA", 46, 20, 9, hex(161, 181, 189, k))
       screen.rect(46 + (ctx.monoMs // 60) % 60, 25, 6, 1, hex(60, 255, 140, k * 0.6), true)
@@ -104,26 +144,37 @@ return {
     else
       state.need, state.look = nil, nil
     end
-    scene(math.min(9, tonight), ctx.monoMs, k)
+    local likely = state.look == "north" or state.look == "south"
+    watch(ctx, likely, likely and now >= need)
+    local raised = ctx.popup and likely
+    scene(math.min(9, tonight + (raised and 2 or 0)), ctx.monoMs, raised and k * 1.5 or k)
     local grey, white = hex(111, 135, 147, k), hex(255, 255, 255, k)
-    screen.text("NOW", 46, 8, 6, grey)
-    screen.text(state.kp, 46, 21, 13, white)
-    screen.text("TONIGHT", 82, 8, 6, grey)
-    screen.text(state.tonight, 82, 21, 13, white)
-    if state.look and state.look ~= "none" then
+    screen.text("NOW", NOW_X - 12, 7, 6, grey)
+    number(state.kp, NOW_X, white)
+    screen.text("TONIGHT", TONIGHT_X - 22, 7, 6, grey)
+    number(state.tonight, TONIGHT_X, white)
+    if likely then
       local on = (ctx.monoMs // 700) % 2 == 0
-      screen.text(state.look == "north" and "LOOK NORTH" or "LOOK SOUTH", 46, 29, 6,
+      screen.text(state.look == "north" and "LOOK NORTH" or "LOOK SOUTH", (NOW_X + TONIGHT_X) // 2 - 33, 30, 6,
         on and hex(60, 255, 140, k) or hex(30, 150, 80, k))
-      return
+    elseif need then
+      screen.text("NEED " .. state.need, TONIGHT_X - (need > 9 and 20 or 17), 30, 6, grey)
     end
+    -- trim the font's stray dots
+    screen.rect(42, 7, 85, 2, 0, true)
+    screen.rect(42, 22, 85, 2, 0, true)
+    screen.rect(42, 30, 85, 1, 0, true)
+    if likely then return end
+    -- nine dots, the needed one ticked
+    local left = NOW_X - 17
     for i = 1, 9 do
       local lit = i <= math.floor(tonight + 0.5)
       local r, g, b = tonumber(LEVELS[i]:sub(2, 3), 16), tonumber(LEVELS[i]:sub(4, 5), 16), tonumber(LEVELS[i]:sub(6, 7), 16)
-      screen.rect(46 + (i - 1) * 4, 27, 3, 2, hex(r, g, b, lit and k or k * 0.18), true)
+      screen.rect(left + (i - 1) * 4, 26, 2, 2, hex(r, g, b, lit and k or k * 0.18), true)
     end
-    if need then
-      if need >= 1 and need <= 9 then screen.rect(46 + (need - 1) * 4, 25, 3, 1, white, true) end
-      screen.text("NEED " .. state.need, 84, 29, 6, grey)
+    if need and need >= 1 and need <= 9 then
+      screen.rect(left + (need - 1) * 4, 24, 2, 1, white, true)
+      screen.rect(left + (need - 1) * 4, 29, 2, 1, white, true)
     end
   end
 }
