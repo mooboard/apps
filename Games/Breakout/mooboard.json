@@ -2,22 +2,22 @@
   "format": 2,
   "id": "breakout",
   "name": "Breakout",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "by": "mooboard",
   "description": "A paddle clears the wall, brick by brick.",
   "category": "Games",
   "uses": "breakout",
-  "minFirmware": "0.4.2-alpha.1",
+  "minFirmware": "0.4.7-alpha.1",
   "settings": [
     {
-      "key": "speed",
+      "key": "difficulty",
       "type": "choice",
-      "label": "Speed",
+      "label": "Difficulty",
       "default": "Normal",
       "options": [
-        "Slow",
+        "Easy",
         "Normal",
-        "Fast"
+        "Hard"
       ]
     }
   ],
