@@ -33,7 +33,7 @@
               "lua.board.speaker", "lua.board.card", "lua.ctx.night", "lua.ctx.red"],
      "deprecates": [], "removes": []},
     {"level": 9, "firmware": "0.4.7", "frozen": false,
-     "adds": ["lua.popup.at", "lua.popup.clear", "lua.popup.done", "lua.ctx.popup"],
+     "adds": ["lua.popup.at", "lua.popup.clear", "lua.popup.done", "lua.ctx.popup", "lua.popup.live"],
      "deprecates": [], "removes": []}
   ]
 }
