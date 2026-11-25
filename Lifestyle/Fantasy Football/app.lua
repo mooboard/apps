@@ -5,7 +5,7 @@ local SETUP = "your name"
 local PAGE_MS, BANNER_MS, FLASH_MS = 8000, 2000, 3000
 local LIVE_SEC = 15 * 60       -- live while a score moved in the last 15 min
 local BAR_X, BAR_W = 3, 68
-local LABEL_X = 76
+local LABEL_X, LABEL_Y = 76, 18
 
 local C = {
   me = {255, 255, 255}, them = {161, 181, 189}, lead = {255, 255, 255}, trail = {111, 135, 147},
@@ -139,18 +139,18 @@ local function matchup(ctx, v, now)
   end
 
   if #list > 1 and ctx.monoMs % PAGE_MS < BANNER_MS then
-    screen.text(cut(l.name, 14), BAR_X, 19, 6, paint(C.league, ctx))
+    screen.text(cut(l.name, 14), BAR_X, LABEL_Y, 6, paint(C.league, ctx))
   elseif them then
     local share = a + b > 0 and math.floor(BAR_W * a / (a + b) + 0.5) or BAR_W // 2
     screen.rect(BAR_X, 15, BAR_W, 2, paint(C.theirs, ctx), true)
     if share > 0 then screen.rect(BAR_X, 15, share, 2, paint(C.mine, ctx), true) end
   end
   if live then
-    if ctx.monoMs % 1000 < 700 then screen.text("LIVE", LABEL_X, 19, 6, paint(C.live, ctx)) end
+    if ctx.monoMs % 1000 < 700 then screen.text("LIVE", LABEL_X, LABEL_Y, 6, paint(C.live, ctx)) end
   elseif final then
-    screen.text("FINAL", LABEL_X, 19, 6, paint(C.label, ctx))
+    screen.text("FINAL", LABEL_X, LABEL_Y, 6, paint(C.label, ctx))
   elseif week > 0 then
-    screen.text("WEEK " .. week, LABEL_X, 19, 6, paint(C.label, ctx))
+    screen.text("WEEK " .. week, LABEL_X, LABEL_Y, 6, paint(C.label, ctx))
   end
 end
 
