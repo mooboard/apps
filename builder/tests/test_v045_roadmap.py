@@ -429,7 +429,7 @@ class RoadmapStoreRules(unittest.TestCase):
 
     def test_fantasy_football_reads_the_mooboard_route_for_its_sleeper_name_and_league(self):
         man = self.man(FANTASY)
-        self.assertEqual((man["version"], man["minFirmware"], man["category"]), ("1.0.0", "0.4.1", "Lifestyle"))
+        self.assertEqual((man["version"], man["minFirmware"], man["category"]), ("1.0.1", "0.4.1", "Lifestyle"))
         [source] = man["sources"]
         self.assertEqual(source["url"], "https://api.mooboard.co/fantasy/sleeper/{settings.user}?league={settings.league}")
         self.assertEqual((source["key"], source["refresh"]), ("ff", 60))

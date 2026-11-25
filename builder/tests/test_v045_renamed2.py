@@ -18,10 +18,10 @@ if HAVE:
     sys.path.insert(0, HOST)
     import host
 
-TIDE, ROCKET, SCOPE, CASSETTE, UPTIME = ("Lifestyle/Tide Watch", "Lifestyle/Rocket Launch Pad", "Ambiance/Oscilloscope",
-                                         "Ambiance/Vintage Cassette Deck", "Tools/Uptime")
-APPS = (TIDE, ROCKET, SCOPE, CASSETTE, UPTIME)
-LED_APPS = (TIDE, ROCKET, UPTIME)
+ROCKET, SCOPE, CASSETTE, UPTIME = ("Lifestyle/Rocket Launch Pad", "Ambiance/Oscilloscope",
+                                   "Ambiance/Vintage Cassette Deck", "Tools/Uptime")
+APPS = (ROCKET, SCOPE, CASSETTE, UPTIME)
+LED_APPS = (ROCKET, UPTIME)
 BASE = 1795100000
 EAST = -5 * 3600
 need = unittest.skipUnless(HAVE, "needs the dev kit's native runtime")
@@ -72,97 +72,6 @@ def runs(rgb, x):
             n += 1
         on = now
     return n
-
-
-# -- Tide Watch ------------------------------------------------------------------------------------------------------
-T0 = (BASE // 86400 - 1) * 86400          # a utc midnight the day before BASE
-PERIOD = 12.42 * 3600
-HIGH = T0 + 30 * 3600 + 17 * 60            # a high tide a day and a bit in
-
-
-def tide_feed(level=None, hours=72, status="ok"):
-    level = level or (lambda t: 1.4 * math.cos(2 * math.pi * (t - HIGH) / PERIOD))
-    times = [utc(T0 + h * 3600) for h in range(hours)]
-    return {"tide": {"status": status, "value": {"latitude": 42.375, "longitude": -70.875, "hourly": {
-        "time": times, "sea_level_height_msl": [None if level(T0 + h * 3600) is None
-                                                else round(level(T0 + h * 3600), 2) for h in range(hours)]}}}}
-
-
-def near(t, clock24=False):
-    return {local_label(t + m * 60, clock24=clock24) for m in range(-3, 4)}
-
-
-@need
-class TideWatchApp(unittest.TestCase):
-    def test_rising_shows_the_next_high_at_its_local_time(self):
-        a = app(TIDE, None, tide_feed())
-        a.rt.frame(ctx(HIGH - 2 * 3600))
-        nxt = a.state()["next"]
-        self.assertTrue(nxt.startswith("High at "), nxt)
-        self.assertIn(nxt[len("High at "):], near(HIGH))
-
-    def test_falling_shows_the_next_low(self):
-        a = app(TIDE, None, tide_feed())
-        a.rt.frame(ctx(HIGH + 2 * 3600))
-        nxt = a.state()["next"]
-        self.assertTrue(nxt.startswith("Low at "), nxt)
-        self.assertIn(nxt[len("Low at "):], near(HIGH + PERIOD / 2))
-
-    def test_the_24_hour_clock_has_no_am_or_pm(self):
-        a = app(TIDE, None, tide_feed())
-        a.rt.frame(ctx(HIGH - 2 * 3600) | {"clock24": True})
-        self.assertIn(a.state()["next"][len("High at "):], near(HIGH, clock24=True))
-
-    def test_the_water_stands_higher_at_high_tide(self):
-        a = app(TIDE, {"curve": False}, tide_feed())
-        top = lambda rgb: min(y for x in range(4, 15) for y in range(2, 30) if host.at(rgb, x, y) != (0, 0, 0))
-        high = top(a.rt.frame(ctx(HIGH)))
-        low = top(a.rt.frame(ctx(int(HIGH + PERIOD / 2))))
-        self.assertLess(high, low - 10)
-
-    def test_the_curve_takes_turns_unless_turned_off(self):
-        wood = (138, 90, 48)
-        a = app(TIDE, None, tide_feed())
-        self.assertEqual(host.at(a.rt.frame(ctx(HIGH, ms=0)), 17, 3), wood)
-        curve = a.rt.frame(ctx(HIGH, ms=8000))
-        self.assertNotEqual(host.at(curve, 17, 3), wood)
-        self.assertGreater(len(lit_in(curve, range(100, 126), range(9, 24))), 20)
-        b = app(TIDE, {"curve": False}, tide_feed())
-        self.assertEqual(host.at(b.rt.frame(ctx(HIGH, ms=8000)), 17, 3), wood)
-
-    def test_no_sea_nearby_says_so(self):
-        a = app(TIDE, None, tide_feed(lambda t: None))
-        rgb = a.rt.frame(ctx(HIGH))
-        self.assertEqual(a.state()["next"], "No tide here")
-        self.assertGreater(host.count_lit(rgb), 0)
-
-    def test_a_flat_sea_is_no_tide(self):
-        a = app(TIDE, None, tide_feed(lambda t: 0.01))
-        a.rt.frame(ctx(HIGH))
-        self.assertEqual(a.state()["next"], "No tide here")
-
-    def test_waiting_then_offline(self):
-        a = app(TIDE)
-        self.assertGreater(host.count_lit(a.rt.frame(ctx(HIGH))), 0)
-        self.assertEqual(a.state()["next"], "Waiting for data")
-        b = app(TIDE, None, {"tide": {"status": "error"}})
-        b.rt.frame(ctx(HIGH))
-        self.assertEqual(b.state()["next"], "Offline")
-
-    def test_an_old_series_is_offline_not_a_wrong_tide(self):
-        a = app(TIDE, None, tide_feed())
-        a.rt.frame(ctx(T0 + 80 * 3600))
-        self.assertEqual(a.state()["next"], "Offline")
-
-    def test_a_stale_feed_shows_its_dot(self):
-        a = app(TIDE, {"curve": False}, tide_feed(status="error"))
-        self.assertEqual(host.at(a.rt.frame(ctx(HIGH - 3600)), 125, 2), (255, 149, 0))
-
-    def test_nothing_touches_the_edges(self):
-        a = app(TIDE, None, tide_feed())
-        for t in (HIGH - 2 * 3600, HIGH, int(HIGH + PERIOD / 2)):
-            for ms in (0, 700, 8000, 9500):
-                self.assertEqual(touching_edges(a.rt.frame(ctx(t, ms=ms))), [], (t, ms))
 
 
 # -- Rocket Launch Pad ------------------------------------------------------------------------------------------------
@@ -450,7 +359,7 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             row = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((row["format"], row["runtime"], row["version"], row["minFirmware"]),
-                             (3, "lua54", "1.0.0", "0.4.4"), folder)
+                             (3, "lua54", "1.0.1" if folder == CASSETTE else "1.0.0", "0.4.4"), folder)
 
     def test_home_icons_only_where_home_shows_them(self):
         for folder in APPS:
@@ -527,13 +436,10 @@ class RenamedIcons(unittest.TestCase):
             got = tuple(icon.getpixel((4 + x * 2, 4 + y * 2)) for y in range(12) for x in range(12))
             self.assertEqual(got, self.frames(folder)[0], folder)
 
-    def test_the_rocket_lifts_off_and_the_tide_moves(self):
+    def test_the_rocket_lifts_off(self):
         rocket = self.frames(ROCKET)
         top = [min((i // 12 for i, p in enumerate(f) if p == (216, 222, 230)), default=12) for f in rocket]
         self.assertLess(min(top), top[0])
-        tide = self.frames(TIDE)
-        water = [sum(1 for p in f if p[2] > p[0] + 40) for f in tide]
-        self.assertGreater(max(water), min(water))
 
     def test_the_ambiance_icons_are_drawn(self):
         seen = set()
