@@ -2,8 +2,8 @@
 Python and Pillow. The apps themselves run in the board's own Lua host (the dev kit's native runtime) + set DEVKIT and
 STORE_APPS_HOST or those tests skip, as test_v045_roadmap.py does. Nothing here calls an API. The feeds are in
 builder/tests/counters/: github-user.json and github-search.json recorded from api.github.com on Nov 24 with no token,
-github-days.json from api.mooboard.co/github (the feed GitHub Grid reads), and youtube-channel.json shaped from the
-YouTube Data API's channels.list reference with the fields the URL asks for (no key was used)."""
+github-days.json from api.mooboard.co/github (the feed GitHub Grid reads), and youtube-counts.json shaped as
+api.mooboard.co/youtube answers (no key was used)."""
 import copy
 import json
 import os
@@ -11,7 +11,6 @@ from pathlib import Path
 import re
 import sys
 import unittest
-from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 DEVKIT = os.environ.get("DEVKIT") or str(Path.home() / "mooboard/tmp-store-apps/devkit")
@@ -32,10 +31,10 @@ def recorded(name):
 
 
 USER, SEARCH, DAYS, CHANNEL = (recorded(n) for n in ("github-user.json", "github-search.json", "github-days.json",
-                                                     "youtube-channel.json"))
+                                                     "youtube-counts.json"))
 STALE = (255, 149, 0)
-NO_KEY = "configure the source credentials"   # LiveFeeds' error when a header's secret isn't set, so nothing is sent
 REFUSED = "data source returned an error"     # a 4xx or 5xx, whose body the board doesn't keep
+UNREACHABLE = "data source is unreachable"
 
 
 def ok(value):
@@ -58,16 +57,18 @@ def github_feeds(followers=None, stars=None, levels=None, login="octocat", repo=
     return {"user": ok(u), "repo": ok(s), "days": ok(d)}
 
 
-def youtube_feeds(subscribers=None, by="id", hidden=False, status="ok", error=""):
-    c = copy.deepcopy(CHANNEL)
-    stats = c["items"][0]["statistics"]
+def youtube_feeds(subscribers=None, asked="@GoogleDevelopers", hidden=False, status="ok", error=""):
+    c = dict(CHANNEL, asked=asked)
     if subscribers is not None:
-        stats["subscriberCount"] = subscribers
+        c["subscribers"] = subscribers
     if hidden:
-        stats.pop("subscriberCount")
-        stats["hiddenSubscriberCount"] = True
-    found, empty = {"status": status, "value": c, "error": error}, {"status": "ok", "value": {}}
-    return {"byid": found, "byhandle": empty} if by == "id" else {"byid": empty, "byhandle": found}
+        c.pop("subscribers")
+        c["hidden"] = True
+    return {"yt": {"status": status, "value": c, "error": error}}
+
+
+def youtube_failed(error, status="error"):
+    return {"yt": {"status": status, "error": error}}
 
 
 def app(folder, feeds=None, settings=None):
@@ -265,88 +266,100 @@ class GitHubCounterApp(unittest.TestCase):
 
 @need
 class YouTubeSubscribersApp(unittest.TestCase):
-    ID = {"channel": "UC_x5XG1OV2P6uZZ5FSM9Ttw"}
+    NAME = {"channel": "@GoogleDevelopers"}
 
     def count(self, feeds=None, settings=None):
-        a = app(YOUTUBE, feeds, dict(self.ID, **(settings or {})))
+        a = app(YOUTUBE, feeds, dict(self.NAME, **(settings or {})))
         frame(a)
         return a.state()["count"]
 
-    def test_subscribers_by_channel_id(self):
+    def test_subscribers_by_channel_name(self):
         self.assertEqual(self.count(youtube_feeds()), "2.56M subscribers")
 
-    def test_a_handle_finds_the_channel_too(self):
-        for handle in ("@GoogleDevelopers", "googledevelopers"):
-            self.assertEqual(self.count(youtube_feeds(by="handle"), {"channel": handle}), "2.56M subscribers")
+    def test_the_name_as_typed_matches_its_answer(self):
+        for name in ("GoogleDevelopers", "google developers", "UC_x5XG1OV2P6uZZ5FSM9Ttw",
+                     "https://youtube.com/@GoogleDevelopers"):
+            self.assertEqual(self.count(youtube_feeds(asked=name), {"channel": name}), "2.56M subscribers")
+        self.assertEqual(self.count(youtube_feeds(), {"channel": "  @GoogleDevelopers "}), "2.56M subscribers")
 
-    def test_small_counts_are_exact(self):
-        self.assertEqual(self.count(youtube_feeds("12345")), "12,345 subscribers")
-        self.assertEqual(self.count(youtube_feeds("1")), "1 subscriber")
+    def test_small_counts_show_every_digit(self):
+        self.assertEqual(self.count(youtube_feeds(12345)), "12,345 subscribers")
+        self.assertEqual(self.count(youtube_feeds(1)), "1 subscriber")
 
     def test_views_and_videos(self):
         self.assertEqual(self.count(youtube_feeds(), {"show": "Views"}), "321M views")
         self.assertEqual(self.count(youtube_feeds(), {"show": "Videos"}), "6,123 videos")
 
-    def test_a_hidden_count_says_hidden(self):
+    def test_hidden_subscribers_say_so(self):
         self.assertEqual(self.count(youtube_feeds(hidden=True)), "Subscribers hidden")
-
-    def test_no_key_asks_for_one(self):
-        feeds = {"byid": {"status": "error", "error": NO_KEY}, "byhandle": {"status": "error", "error": NO_KEY}}
-        a = app(YOUTUBE, feeds, self.ID)
-        rgb = frame(a)
-        self.assertEqual(a.state()["count"], "Add your API key")
-        self.assertGreater(host.count_lit(rgb), 20)
-
-    def test_a_refused_key_says_check_it(self):
-        feeds = {"byid": {"status": "error", "error": REFUSED}, "byhandle": {"status": "error", "error": REFUSED}}
-        self.assertEqual(self.count(feeds), "Check your API key")
+        self.assertEqual(self.count(youtube_feeds(hidden=True), {"show": "Views"}), "321M views")
 
     def test_an_unknown_channel_says_not_found(self):
-        feeds = {"byid": ok({}), "byhandle": ok({})}
-        self.assertEqual(self.count(feeds), "Channel not found")
+        feeds = {"yt": ok({"asked": "@GoogleDevelopers", "error": "not_found"})}
+        a = app(YOUTUBE, feeds, self.NAME)
+        rgb = frame(a)
+        self.assertEqual(a.state()["count"], "Channel not found")
+        self.assertGreater(host.count_lit(rgb), 20)
+
+    def test_no_name_asks_for_one(self):
+        for feeds in (youtube_failed(REFUSED), youtube_feeds(asked=""), None):
+            self.assertEqual(self.count(feeds, {"channel": "  "}), "Add a channel name")
+
+    def test_a_server_that_cannot_answer_says_try_later(self):
+        self.assertEqual(self.count(youtube_failed(REFUSED)), "Try again later")
+
+    def test_no_connection_says_so(self):
+        self.assertEqual(self.count(youtube_failed("offline", "offline")), "No connection")
+        self.assertEqual(self.count(youtube_failed(UNREACHABLE)), "No connection")
 
     def test_another_channels_old_count_never_shows(self):
-        self.assertEqual(self.count(youtube_feeds(), {"channel": "UCBR8-60-B28hp2BmDPdntcQ"}), "Waiting for YouTube")
-        self.assertEqual(self.count(youtube_feeds(by="handle"), {"channel": "@YouTube"}), "Waiting for YouTube")
+        self.assertEqual(self.count(youtube_feeds(), {"channel": "@YouTube"}), "Waiting for YouTube")
+        feeds = youtube_feeds(status="error", error=REFUSED)
+        self.assertEqual(self.count(feeds, {"channel": "@YouTube"}), "Try again later")
+        missing = {"yt": ok({"asked": "@nobody", "error": "not_found"})}
+        self.assertEqual(self.count(missing), "Waiting for YouTube")
 
     def test_before_the_first_answer_it_waits(self):
         self.assertEqual(self.count(None), "Waiting for YouTube")
 
     def test_the_count_rolls_up_then_holds(self):
-        a = app(YOUTUBE, youtube_feeds("12345"), self.ID)
+        a = app(YOUTUBE, youtube_feeds(12345), self.NAME)
         early, settled, later = frame(a, 200), frame(a, 2500), frame(a, 4000)
         self.assertNotEqual(region(early, 32, 126), region(settled, 32, 126))
         self.assertEqual(region(settled, 32, 126), region(later, 32, 126))
 
     def test_a_failed_refresh_keeps_the_count_with_a_dot(self):
-        a = app(YOUTUBE, youtube_feeds(status="error", error="data source is unreachable"), self.ID)
-        rgb = frame(a)
-        self.assertEqual(a.state()["count"], "2.56M subscribers")
-        self.assertEqual(host.at(rgb, 126, 2), STALE)
+        for error, status in ((UNREACHABLE, "error"), (REFUSED, "error"), ("offline", "offline")):
+            a = app(YOUTUBE, youtube_feeds(status=status, error=error), self.NAME)
+            rgb = frame(a)
+            self.assertEqual(a.state()["count"], "2.56M subscribers")
+            self.assertEqual(host.at(rgb, 126, 2), STALE)
 
     def test_the_mark_is_a_red_play_button_that_glows(self):
-        a = app(YOUTUBE, youtube_feeds(), self.ID)
+        a = app(YOUTUBE, youtube_feeds(), self.NAME)
         shots = [region(frame(a, ms), 2, 30) for ms in range(3000, 6000, 250)]
         self.assertGreater(len(set(map(tuple, shots))), 1)
         for feeds in (youtube_feeds(), None):
-            mark = region(frame(app(YOUTUBE, feeds, self.ID)), 2, 30)
+            mark = region(frame(app(YOUTUBE, feeds, self.NAME)), 2, 30)
             self.assertGreater(len([p for p in mark if youtube_red(p)]), 200)
             self.assertGreater(len([p for p in mark if min(p) > 200]), 30)
             self.assertEqual([p for p in mark if teal(p)], [])
 
     def test_night_is_dim(self):
         for feeds in (youtube_feeds(), None):
-            rgb = frame(app(YOUTUBE, feeds, self.ID), night=True)
+            rgb = frame(app(YOUTUBE, feeds, self.NAME), night=True)
             self.assertLessEqual(max((max(p) for p in host.lit(rgb)), default=0), 120)
 
     def test_nothing_touches_the_edges(self):
-        cases = [youtube_feeds(), youtube_feeds("888888"), youtube_feeds("888000000"), youtube_feeds(hidden=True), None,
-                 {"byid": {"status": "error", "error": NO_KEY}, "byhandle": {"status": "error", "error": NO_KEY}}]
+        cases = [youtube_feeds(), youtube_feeds(888888), youtube_feeds(888000000), youtube_feeds(hidden=True), None,
+                 {"yt": ok({"asked": "@GoogleDevelopers", "error": "not_found"})}, youtube_failed(REFUSED),
+                 youtube_failed("offline", "offline")]
         for feeds in cases:
-            for show in ("Subscribers", "Views", "Videos"):
-                a = app(YOUTUBE, feeds, dict(self.ID, show=show))
-                for ms in range(0, 4000, 200):
-                    self.assertEqual(touching_edges(frame(a, ms)), [], (show, ms))
+            for name in ("@GoogleDevelopers", ""):
+                for show in ("Subscribers", "Views", "Videos"):
+                    a = app(YOUTUBE, feeds, {"channel": name, "show": show})
+                    for ms in range(0, 4000, 200):
+                        self.assertEqual(touching_edges(frame(a, ms)), [], (name, show, ms))
 
 
 class CounterStoreRules(unittest.TestCase):
@@ -371,7 +384,8 @@ class CounterStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", "Tools"), folder)
-            self.assertEqual((man["version"], man["minFirmware"]), ("1.0.1", "0.4.4"), folder)
+            version = "1.1.0" if folder == YOUTUBE else "1.0.1"
+            self.assertEqual((man["version"], man["minFirmware"]), (version, "0.4.4"), folder)
 
     def test_github_reads_public_endpoints_with_no_key_and_minds_the_rate_limit(self):
         man = self.man(GITHUB)
@@ -392,30 +406,26 @@ class CounterStoreRules(unittest.TestCase):
         self.assertEqual([(c["source"], c["path"]) for c in man["complications"]],
                          [("user", "followers"), ("repo", "items[0].stargazers_count")])
 
-    def test_youtube_sends_the_users_key_only_in_a_header(self):
+    def test_youtube_asks_the_mooboard_route_by_channel_name_with_no_key(self):
         man = self.man(YOUTUBE)
-        [secret] = [s for s in man["settings"] if s["type"] == "secret"]
-        self.assertEqual((secret["key"], secret["label"]), ("key", "API key"))
-        self.assertNotIn("default", secret)
-        for source in man["sources"]:
-            self.assertNotIn("{settings.key}", source["url"])
-            self.assertEqual(source["headers"], {"X-goog-api-key": "{settings.key}"})
-            self.assertGreaterEqual(source["refresh"], 900)   # 1 unit a call against 10,000 a day
-            url = urlsplit(source["url"])
-            self.assertEqual((url.scheme, url.netloc, url.path), ("https", "www.googleapis.com", "/youtube/v3/channels"))
-            query = parse_qs(url.query)
-            self.assertEqual(query["part"], ["snippet,statistics"])
-            self.assertEqual(query["fields"], ["items(id,snippet(title,customUrl),statistics)"])
-        lookups = [sorted(set(parse_qs(urlsplit(s["url"]).query)) - {"part", "fields"}) for s in man["sources"]]
-        self.assertEqual(lookups, [["id"], ["forHandle"]])
+        [source] = man["sources"]
+        self.assertEqual((source["key"], source["url"]), ("yt", "https://api.mooboard.co/youtube?channel={settings.channel}"))
+        self.assertNotIn("headers", source)
+        self.assertGreaterEqual(source["refresh"], 1800)   # the worker caches an hour
+        self.assertEqual([(s["key"], s["type"], s["label"]) for s in man["settings"]],
+                         [("channel", "text", "Channel name"), ("show", "choice", "Show")])
+        self.assertEqual(man["settings"][1]["options"], ["Subscribers", "Views", "Videos"])
+        for name in ("mooboard.json", "app.lua", "README.md"):
+            text = (ROOT / YOUTUBE / name).read_text(encoding="utf-8").lower()
+            self.assertNotIn("api key", text, name)
+            self.assertNotIn("googleapis", text, name)
 
     def test_the_recorded_answers_are_the_shapes_the_urls_ask_for(self):
         self.assertEqual((USER["login"], type(USER["followers"])), ("octocat", int))
         self.assertEqual((SEARCH["total_count"], SEARCH["items"][0]["full_name"]), (1, "octocat/Hello-World"))
         self.assertEqual(sorted(DAYS), ["levels", "total", "user"])
         self.assertTrue(re.fullmatch("[0-4]+", DAYS["levels"]))
-        self.assertEqual(sorted(CHANNEL["items"][0]), ["id", "snippet", "statistics"])
-        self.assertEqual(sorted(CHANNEL["items"][0]["snippet"]), ["customUrl", "title"])
+        self.assertEqual(sorted(CHANNEL), ["asked", "handle", "hidden", "id", "subscribers", "title", "videos", "views"])
         # each answer fits a board feed (16 KB a body, 7,900 bytes a snapshot)
         for value in (USER, SEARCH, DAYS, CHANNEL):
             self.assertLess(len(json.dumps(value, separators=(",", ":"))), 7000)
@@ -430,7 +440,6 @@ class CounterStoreRules(unittest.TestCase):
                         self.assertIn('"%s"' % option, lua, (folder, option))
             for key in re.findall(r"settings\.([a-z_]+)", lua):
                 self.assertIn(key, [s["key"] for s in man.get("settings", [])], folder)
-            self.assertNotIn("settings.key", lua, folder)   # the key stays in the header
             for source in man["sources"]:
                 self.assertRegex(lua, r"\b(data|d)\.%s\b|\"%s\"" % (source["key"], source["key"]), folder)
             for key in [c["key"] for c in man.get("controls", []) if c["type"] == "readout"]:
@@ -459,8 +468,14 @@ class CounterStoreRules(unittest.TestCase):
     def test_history_starts_at_one_point_oh_today(self):
         for folder in self.APPS:
             rows = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))
-            self.assertEqual((rows[0]["version"], rows[0]["date"]), ("1.0", "2026-11-24"), folder)
-            self.assertTrue(rows[0]["notes"].startswith("First release."), folder)
+            self.assertEqual((rows[-1]["version"], rows[-1]["date"]), ("1.0", "2026-11-24"), folder)
+            self.assertTrue(rows[-1]["notes"].startswith("First release."), folder)
+
+    def test_youtube_one_point_one_says_no_key_is_needed(self):
+        rows = json.loads((ROOT / YOUTUBE / "listing/history.json").read_text(encoding="utf-8"))
+        self.assertEqual([r["version"] for r in rows], ["1.1", "1.0"])
+        self.assertEqual(rows[0]["date"], "2026-11-25")
+        self.assertNotIn("API key", rows[0]["notes"])
 
 
 class CounterLedIcons(unittest.TestCase):

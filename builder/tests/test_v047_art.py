@@ -25,7 +25,7 @@ VFD = "Ambiance/HiFi VFD Spectrum"
 TALLY, INTERVALS, JOKE, TARGET = ("Tools/Tally Counter", "Tools/Intervals", "Lifestyle/Joke of the Day",
                                   "Games/Target Practice")
 VERSIONS = {FANTASY: "1.0.1", CASSETTE: "1.0.1", STOCKS: "1.0.1", SKETCH: "1.0.1", BLOCKS: "1.1.1",
-            GITHUB: "1.0.1", YOUTUBE: "1.0.1", TALLY: "1.0.1", INTERVALS: "1.0.1", JOKE: "1.0.1", TARGET: "1.2.1",
+            GITHUB: "1.0.1", YOUTUBE: "1.1.0", TALLY: "1.0.1", INTERVALS: "1.0.1", JOKE: "1.0.1", TARGET: "1.2.1",
             "Ambiance/Bonsai Life": "1.0.1", "Ambiance/Fireplace": "1.0.1", "Games/Game of Life": "1.0.1",
             "Games/Snake": "1.1.1", "Lifestyle/Fun Facts": "1.0.1", "Lifestyle/Habit Streaks": "1.0.1",
             "Lifestyle/OK to Wake": "1.0.1", "Lifestyle/Pooja": "2.1.1", "Tools/Scoreboard": "1.0.1",

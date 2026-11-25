@@ -1,3 +1,4 @@
 [
+  {"version": "1.1", "date": "2026-11-25", "notes": "Just type a channel name. No key needed."},
   {"version": "1.0", "date": "2026-11-24", "notes": "First release. Your channel's subscribers, views, or videos, with your own YouTube API key."}
 ]
