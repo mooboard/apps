@@ -6,6 +6,6 @@ An orange path grows from the green dot to the red one. Then the maze fades and 
 
 ## Settings
 
-- Speed: slow, normal, or fast.
+- Difficulty: easy, normal, or hard.
 
 It shows for 15 seconds each minute, after the clock. Change its settings in your board's web app.

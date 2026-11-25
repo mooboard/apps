@@ -16,8 +16,8 @@ game-specific VM opcode.
 1. Create `Games/My Game/` with `mooboard.json`, a 32×32 `icon.png`, a README,
    and `data/game.json`.
 2. Use a new app ID, `"category": "Games"`, `"uses": "game"`, and
-   `"minFirmware": "0.4.0-alpha.3"` in the usual format-2 manifest. An optional `speed`
-   choice uses Slow, Normal and Fast, in that order.
+   `"minFirmware": "0.4.7-alpha.1"` in the usual format-2 manifest. An optional `difficulty`
+   choice uses Easy, Normal, and Hard, in that order.
 3. Write the game source below as plain JSON assembly.
 4. Run `python3 builder/build.py --out /private/tmp/my-games`. The builder
    compiles and validates the program before emitting any package. It also
@@ -93,8 +93,8 @@ and `auto`. `step` and `draw` are required. `init` and `auto` are optional.
 | 3 | 1 during automatic play, 0 with a controller |
 
 Buttons are Up=1, Down=2, Left=4, Right=8, A=16, B=32; OR them to combine.
-`setting register, index` reads a numeric app setting. Speed is setting 0,
-with Slow=0, Normal=1, Fast=2. Game code decides how that choice affects play.
+`setting register, index` reads a numeric app setting. Difficulty is setting 0,
+with Easy=0, Normal=1, Hard=2. Game code decides how that choice affects play.
 
 ## Instructions
 

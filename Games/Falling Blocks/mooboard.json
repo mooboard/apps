@@ -2,22 +2,22 @@
   "format": 2,
   "id": "falling-blocks",
   "name": "Falling Blocks",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "by": "mooboard",
   "description": "Blocks fall, stack, and clear by themselves.",
   "category": "Games",
   "uses": "blocks",
-  "minFirmware": "0.4.2-alpha.1",
+  "minFirmware": "0.4.7-alpha.1",
   "settings": [
     {
-      "key": "speed",
+      "key": "difficulty",
       "type": "choice",
-      "label": "Speed",
+      "label": "Difficulty",
       "default": "Normal",
       "options": [
-        "Slow",
+        "Easy",
         "Normal",
-        "Fast"
+        "Hard"
       ]
     }
   ],

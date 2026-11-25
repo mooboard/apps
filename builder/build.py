@@ -75,7 +75,8 @@ CATALOG_USES = ("pong", "snake", "blocks", "maze", "aquarium", "lava", "aurora",
                 "dailybits")   # facts, jokes, word, quotes
 USES = ("prayer", "countdown", "sketch", "life", "plasma", "starfield", "fireplace") + CATALOG_USES   # the firmware's renderers (pw::AppRenderer), in its order
 SPEED = {"speed": ("choice", 3)}
-SPEED_COLORS = dict(SPEED, colors=("choice", 2))
+LEVEL = {"difficulty": ("choice", 3)}   # games, from DIFFICULTY_FIRMWARE
+LEVEL_COLORS = dict(LEVEL, colors=("choice", 2))
 COLOR_SPEED = dict({"color": ("color", 0)}, **SPEED)
 
 
@@ -91,10 +92,10 @@ def _buttons(*keys):
 
 
 RENDERER_KEYS = {
-    "pong": _row("card", SPEED_COLORS, needs=("minute",)),   # its turn straddles the minute
-    "snake": _row("card", SPEED_COLORS),
-    "blocks": _row("card", SPEED),
-    "maze": _row("card", SPEED),
+    "pong": _row("card", LEVEL_COLORS, needs=("minute",)),   # its turn straddles the minute
+    "snake": _row("card", LEVEL_COLORS),
+    "blocks": _row("card", LEVEL),
+    "maze": _row("card", LEVEL),
     "aquarium": _row("card", {"fish": ("choice", 3)}),
     "lava": _row("card", COLOR_SPEED),
     "aurora": _row("card", dict({"colors": ("choice", 3)}, **SPEED)),
@@ -112,10 +113,10 @@ RENDERER_KEYS = {
                        dict({"left": ("stepper", 0), "right": ("stepper", 0)}, **_buttons("reset", "done"))),
     "dice": _row("hold", {"dice": ("choice", 2)}, dict(_buttons("roll", "flip"), result=("readout", 0))),
     # the second wave u532
-    "breakout": _row("card", SPEED),
-    "invaders": _row("card", SPEED_COLORS),
-    "flappy": _row("card", SPEED),
-    "cycles": _row("card", dict({"riders": ("choice", 3)}, **SPEED)),
+    "breakout": _row("card", LEVEL),
+    "invaders": _row("card", LEVEL_COLORS),
+    "flappy": _row("card", LEVEL),
+    "cycles": _row("card", dict({"riders": ("choice", 3)}, **LEVEL)),
     "fireworks": _row("card", {"colors": ("choice", 3), "show": ("choice", 2)}),
     "nightcity": _row("card"),
     "snowglobe": _row("card", {"scene": ("choice", 3)}),
@@ -133,10 +134,10 @@ RENDERER_KEYS = {
     "wheel": _row("hold", controls=dict({"items": ("list", 8)}, **_buttons("spin"))),
     "tally": _row("hold", {"label": ("text", 12)}, dict({"count": ("stepper", 0)}, **_buttons("add", "reset", "done"))),
     "vfdstereo": _row("card", {"mode": ("choice", 2), "colors": ("choice", 3)}),
-    "microracer": _row("card", {"speed": ("choice", 3), "track": ("choice", 3)}),
-    "pixelpinball": _row("card", {"speed": ("choice", 3), "table": ("choice", 3)}),
-    "microrogue": _row("card", {"speed": ("choice", 3), "theme": ("choice", 3)}),
-    "spacelander": _row("card", {"speed": ("choice", 3), "planet": ("choice", 3)}),
+    "microracer": _row("card", {"difficulty": ("choice", 3), "track": ("choice", 3)}),
+    "pixelpinball": _row("card", {"difficulty": ("choice", 3), "table": ("choice", 3)}),
+    "microrogue": _row("card", {"difficulty": ("choice", 3), "theme": ("choice", 3)}),
+    "spacelander": _row("card", {"difficulty": ("choice", 3), "planet": ("choice", 3)}),
     # the ai apps u574 c3247, retired with the board's kNeedsAi u831 c6385 + their saved keys stay so an entry still reads
     "aibrief": _row("card", {"tone": ("choice", 3), "personal": ("toggle", 0), "accent": ("color", 0)},
                     needs=("clock",)),
@@ -147,15 +148,15 @@ RENDERER_KEYS = {
                                   "follow2": ("text", 32), "cycle": ("choice", 4), "layout": ("choice", 8),
                                   "quiet": ("choice", 4), "title": ("choice", 2)}),
     # app-lab's four games and four ambiances c3506 + their renderers only, no app of the catalog names them yet
-    "dinorunner": _row("card", SPEED),
-    "missiledefense": _row("card", SPEED),
-    "minesweeper": _row("card", SPEED),
-    "wordguess": _row("card", SPEED),
+    "dinorunner": _row("card", LEVEL),
+    "missiledefense": _row("card", LEVEL),
+    "minesweeper": _row("card", LEVEL),
+    "wordguess": _row("card", LEVEL),
     "waterfall": _row("card", {"flow": ("choice", 3), "mist": ("toggle", 0)}),
     "cybercity": _row("card", {"rain": ("choice", 3), "palette": ("choice", 3)}),
     "synthwave": _row("card", {"speed": ("choice", 3), "palette": ("choice", 3)}),
     "dune": _row("card", COLOR_SPEED),
-    "game": _row("card", SPEED),   # every game program takes the speed choice alone
+    "game": _row("card", LEVEL),   # every game program takes the difficulty choice alone
     "doom": _row("card"),   # no settings, the pad or the wad's own demos c3875
     "christmas": _row("card", {"scene": ("choice", 2)}),   # village or sleigh u805 c6157
     "limits": _row("card", needs=("clock",)),   # no settings, the computer's script sends its numbers u910 c7680
@@ -184,6 +185,7 @@ USES_FIRMWARE["dailybits"] = "0.4.7-alpha.1"   # the first 0.4.7 build
 # kEvents, in their order) to a look (pw_model GameGlow kCueNames past flash) + older boards refuse the key, and a vm
 # game's cue op, so either needs this firmware in pw_ota's order + each look's pulses, on, off, fade ms and color (gameCueLook)
 LIGHTS_FIRMWARE = "0.4.2-alpha.1"   # every 0.4.2 prototype and the release + the publish raises it
+DIFFICULTY_FIRMWARE = "0.4.7-alpha.1"   # the first firmware that reads a game's difficulty key
 LIGHT_LOOKS = ("hit", "powerUp", "explosion", "levelClear", "death", "gameOver")
 LIGHT_DEFAULTS = {"hit": (1, 80, 0, 170, "#ffffff"), "powerUp": (1, 150, 0, 350, "#00ff6e"),
                   "explosion": (1, 100, 0, 500, "#ff5a00"), "levelClear": (1, 250, 0, 600, "#ffc800"),
@@ -575,6 +577,9 @@ def check_sheet(man, where):
                key=firmware_floor)
     if firmware_floor(man.get("minFirmware", "0.0.0")) < firmware_floor(need):
         raise Refused("%s: a %s app needs minFirmware %s or later" % (where, man["uses"], need))
+    if any(isinstance(s, dict) and s.get("key") == "difficulty" for s in settings) \
+            and order(man.get("minFirmware", "0.0.0")) < order(DIFFICULTY_FIRMWARE):
+        raise Refused("%s: a game with difficulty needs minFirmware %s or later" % (where, DIFFICULTY_FIRMWARE))
     check_settings(settings, where)
     check_controls(controls, settings, where)
     table = RENDERER_KEYS[man["uses"]]

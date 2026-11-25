@@ -6,7 +6,7 @@ A knight crosses each dungeon floor to the stairs, opening chests and fighting s
 
 ## Settings
 
-- Speed: slow, normal, or fast.
+- Difficulty: easy, normal, or hard.
 - Dungeon: Crypt, Lava Dungeon, or Ice Cavern.
 
 It shows for 15 seconds each minute, after the clock. Change its settings in your board's web app.

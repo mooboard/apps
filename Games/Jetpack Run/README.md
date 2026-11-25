@@ -8,4 +8,4 @@ It runs on the game engine, so its rules, art, and autoplay all live in `data/ga
 
 ## Settings
 
-- Game speed: slow, normal, or fast.
+- Difficulty: easy, normal, or hard.

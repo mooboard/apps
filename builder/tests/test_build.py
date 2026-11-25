@@ -359,11 +359,12 @@ class Catalog(unittest.TestCase):
                                 controls=[]), "scoreboard takes no color setting tint")
         self.refused(scoreboard(settings=[{"key": "left", "type": "text", "label": "Left", "default": "Home",
                                            "max": 9}], controls=[]), "setting left is 8 characters at most")
-        pong = manifest(id="pong-clock", name="Pong Clock", uses="pong", category="Games", minFirmware="0.3.1",
+        pong = manifest(id="pong-clock", name="Pong Clock", uses="pong", category="Games",
+                        minFirmware=build.DIFFICULTY_FIRMWARE,
                         description="Two paddles play, and the score is the time.",
-                        settings=[{"key": "speed", "type": "choice", "label": "Speed", "default": "Slow",
-                                   "options": ["Slow", "Fast"]}])
-        self.refused(pong, "setting speed needs 3 options", category="Games", folder="Pong Clock")
+                        settings=[{"key": "difficulty", "type": "choice", "label": "Difficulty", "default": "Easy",
+                                   "options": ["Easy", "Hard"]}])
+        self.refused(pong, "setting difficulty needs 3 options", category="Games", folder="Pong Clock")
         habits = manifest(id="habit-streaks", name="Habit Streaks", uses="habits", minFirmware="0.3.1",
                           description="Tap a habit on your phone and watch the streak grow.",
                           controls=[{"key": "habits", "type": "list", "label": "Habits", "max": 7, "chars": 12,
@@ -632,10 +633,9 @@ class Signature(unittest.TestCase):
 
 
 def word_guess(**changes):
+    # no settings, so the legacy index lists it
     out = dict(manifest(id="word-guess", name="Word Guess", uses="wordguess", category="Games", minFirmware="0.4.0",
-                        description="Find the five-letter word in six tries."),
-               settings=[{"key": "speed", "type": "choice", "label": "Speed", "default": "Normal",
-                          "options": ["Slow", "Normal", "Fast"]}])
+                        description="Find the five-letter word."))
     out.update(changes)
     return {key: value for key, value in out.items() if value is not None}
 
@@ -1253,8 +1253,9 @@ class Lights(unittest.TestCase):
         self.assertIn(words, str(caught.exception))
 
     def test_lights_build_after_controls_in_the_boards_key_order(self):
-        out = self.build(snake(settings=[{"key": "speed", "type": "choice", "label": "Speed", "default": "Normal",
-                                          "options": ["Slow", "Normal", "Fast"]}]))
+        out = self.build(snake(minFirmware=build.DIFFICULTY_FIRMWARE,
+                               settings=[{"key": "difficulty", "type": "choice", "label": "Difficulty",
+                                          "default": "Normal", "options": ["Easy", "Normal", "Hard"]}]))
         body = zipfile.ZipFile(os.path.join(out, "snake-1.0.0.mooboard")).read("mooboard.json").decode()
         man = json.loads(body)
         self.assertEqual(list(man)[-2:], ["settings", "lights"])
@@ -1264,7 +1265,7 @@ class Lights(unittest.TestCase):
         # older boards refuse the key, so the legacy index never lists it and index2 keeps the floor
         self.assertNotIn("snake", [a["id"] for a in json.loads(read(os.path.join(out, "index.json")))["apps"]])
         row = [a for a in json.loads(read(os.path.join(out, "index2.json")))["apps"] if a["id"] == "snake"][0]
-        self.assertEqual(row["minFirmware"], "0.4.2-alpha.1")
+        self.assertEqual(row["minFirmware"], build.DIFFICULTY_FIRMWARE)
         self.assertNotIn("lights", row)
 
     def test_every_look_and_field_in_range_builds(self):
@@ -1337,8 +1338,8 @@ class Lights(unittest.TestCase):
                 if man["uses"] == "life":
                     self.assertNotIn("lights", man)
                     continue
-                # the lights came in 0.4.2 + DOOM 1.2's tables need 0.4.5 (firmware c8806)
-                self.assertEqual(man["minFirmware"], "0.4.5-alpha.1" if man["uses"] == "doom" else "0.4.2-alpha.1")
+                # DOOM 1.2's tables need 0.4.5 (firmware c8806) + difficulty needs 0.4.7
+                self.assertEqual(man["minFirmware"], "0.4.5-alpha.1" if man["uses"] == "doom" else "0.4.7-alpha.1")
                 if man["uses"] == "game":
                     self.assertNotIn("lights", man)
                     src = json.loads(read(os.path.join(REPO, "Games", folder, "data", "game.json")))

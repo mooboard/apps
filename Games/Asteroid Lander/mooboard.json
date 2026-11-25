@@ -2,22 +2,22 @@
   "format": 2,
   "id": "space-lander",
   "name": "Asteroid Lander",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "by": "mooboard",
   "description": "Land a rocket on the pads between jagged peaks.",
   "category": "Games",
   "uses": "spacelander",
-  "minFirmware": "0.4.2-alpha.1",
+  "minFirmware": "0.4.7-alpha.1",
   "settings": [
     {
-      "key": "speed",
+      "key": "difficulty",
       "type": "choice",
-      "label": "Gravity",
+      "label": "Difficulty",
       "default": "Normal",
       "options": [
-        "Low",
+        "Easy",
         "Normal",
-        "High"
+        "Hard"
       ]
     },
     {
