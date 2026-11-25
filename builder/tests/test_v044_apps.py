@@ -365,23 +365,23 @@ class TransitApp(unittest.TestCase):
             {"attributes": {"arrival_time": iso(BASE + m * 60)}, "relationships": {"route": {"data": {"id": r}}}}
             for r, m in rows]}}}
 
-    def run(self, data, settings=None, ms=0):
+    def show(self, data, settings=None, ms=0):
         a = app(self.F, dict(self.HOME, **(settings or {})), data)
         return a, a.rt.frame(host.ctx(ms=ms, epoch=BASE))
 
     def next_of(self, data, settings=None):
-        return self.run(data, settings)[0].state().get("next")
+        return self.show(data, settings)[0].state().get("next")
 
     def test_no_location_asks_for_a_stop_without_waiting(self):
         for settings, data in (({"feed": "none"}, None), ({"feed": " "}, None),
                                ({"feed": "none"}, {"board": {"status": "ok", "value": {"setup": True}}}),
                                (None, {"board": {"status": "ok", "value": {"setup": True}}})):
-            a, rgb = self.run(data, settings)
+            a, rgb = self.show(data, settings)
             self.assertEqual(a.state()["next"], "Add your stop")
             self.assertGreater(host.count_lit(rgb), 30)
 
     def test_the_next_arrival_names_its_route_and_minutes(self):
-        a, rgb = self.run(self.board(("77", "#ffc72c", "Arlington Hts", 3), ("Red", "#da291c", "Alewife", 7)))
+        a, rgb = self.show(self.board(("77", "#ffc72c", "Arlington Hts", 3), ("Red", "#da291c", "Alewife", 7)))
         self.assertEqual(a.state()["next"], "77 3 min")
         self.assertGreater(host.count_lit(rgb), 150)
         self.assertEqual(host.at(rgb, 3, 12), (255, 199, 44))   # the route's own color
@@ -389,11 +389,11 @@ class TransitApp(unittest.TestCase):
 
     def test_scheduled_times_have_no_live_dot_and_do_not_flash(self):
         data = self.board(("7", "#ffd60a", "Downtown", 1), live=False)
-        a, one = self.run(data)
+        a, one = self.show(data)
         two = a.rt.frame(host.ctx(ms=400, epoch=BASE))
         self.assertEqual(one, two)
         self.assertNotEqual(host.at(one, 125, 2), self.LIVE)
-        live, first = self.run(self.board(("7", "#ffd60a", "Downtown", 1)))
+        live, first = self.show(self.board(("7", "#ffd60a", "Downtown", 1)))
         self.assertNotEqual(first, live.rt.frame(host.ctx(ms=400, epoch=BASE)))
 
     def test_past_arrivals_are_dropped_and_none_says_so(self):
@@ -403,25 +403,25 @@ class TransitApp(unittest.TestCase):
 
     def test_a_place_or_stop_that_is_not_found_says_so(self):
         for error, words in (("place", "Location not found"), ("stops", "No stops near there")):
-            a, rgb = self.run({"board": {"status": "ok", "value": {"error": error}}})
+            a, rgb = self.show({"board": {"status": "ok", "value": {"error": error}}})
             self.assertEqual(a.state()["next"], words)
             self.assertGreater(host.count_lit(rgb), 30)
 
     def test_waiting_for_the_first_answer_shows_no_next(self):
-        a, rgb = self.run({"board": {"status": "loading"}})
+        a, rgb = self.show({"board": {"status": "loading"}})
         self.assertNotIn("next", a.state())
 
     def test_a_failed_refresh_keeps_the_times_with_a_mark(self):
         data = self.board(("77", "", "Arlington Hts", 3))
         data["board"]["status"] = "error"
-        a, rgb = self.run(data)
+        a, rgb = self.show(data)
         self.assertEqual(a.state()["next"], "77 3 min")
-        self.assertEqual(host.at(rgb, 126, 30), (255, 149, 0))
+        self.assertEqual(host.at(rgb, 125, 2), (255, 149, 0))
 
     def test_a_dark_route_color_gets_light_letters(self):
-        dark = self.run(self.board(("M86", "#0039a6", "West Side", 5)))[1]
+        dark = self.show(self.board(("M86", "#0039a6", "West Side", 5)))[1]
         self.assertIn((255, 255, 255), [host.at(dark, x, y) for x in range(2, 30) for y in range(11, 20)])
-        light = self.run(self.board(("M86", "#ffd60a", "West Side", 5)))[1]
+        light = self.show(self.board(("M86", "#ffd60a", "West Side", 5)))[1]
         self.assertNotIn((255, 255, 255), [host.at(light, x, y) for x in range(2, 30) for y in range(11, 20)])
 
     def test_nothing_touches_the_edges(self):
@@ -431,7 +431,7 @@ class TransitApp(unittest.TestCase):
                  {"board": {"status": "ok", "value": {"setup": True}}}, {"board": {"status": "loading"}}]
         for data in cases:
             for ms in (0, 400, 800):
-                rgb = self.run(data, ms=ms)[1]
+                rgb = self.show(data, ms=ms)[1]
                 edge = [(x, y) for x in range(128) for y in (0, 31) if host.at(rgb, x, y) != (0, 0, 0)] + \
                        [(x, y) for x in (0, 127) for y in range(32) if host.at(rgb, x, y) != (0, 0, 0)]
                 self.assertEqual(edge, [])
