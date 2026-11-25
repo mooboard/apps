@@ -10,7 +10,7 @@ local BREWS = {   -- name, seconds, the brew's color when it's done
 local KEYS = {green = 1, black = 2, oolong = 3, herbal = 4, press = 5}   -- each brew's button
 local WATER = {159, 199, 216}
 local READY_FOR = 10 * 60
-local now, rang = 0, false
+local now = 0
 
 local function hex(r, g, b, k)
   k = k or 1
@@ -78,15 +78,17 @@ return {
     local pick = KEYS[input.control]
     if input.control == "green" or input.control == "black" or input.control == "oolong" or
       input.control == "herbal" or input.control == "press" then
-      state.pick, state.ends, rang = pick, now + BREWS[pick][2], false
+      -- the next frame starts it
+      state.pick, state.ends, state.go, state.rang = pick, nil, true, nil
     elseif input.control == "stop" then
-      state.ends = nil
+      state.ends, state.go = nil, nil
     end
   end,
   frame = function(ctx)
     now = ctx.epochSec
     local k = ctx.night and 0.5 or 1
     local brew = BREWS[state.pick or 0]
+    if state.go and brew then state.ends, state.go = now + brew[2], nil end
     if state.ends and (not brew or now >= state.ends + READY_FOR) then state.ends = nil end
     if not state.ends or not brew then
       state.left, state.brew = "off", nil
@@ -101,8 +103,8 @@ return {
     if left <= 0 then
       done_ms = (-left) * 1000 + ctx.monoMs % 1000
       state.left = "ready"
-      if not rang then
-        rang = true
+      if not state.rang then
+        state.rang = true
         if sound then sound.play("done") end
       end
     else

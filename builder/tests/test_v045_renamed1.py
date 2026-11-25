@@ -111,7 +111,8 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", category), folder)
-            self.assertEqual((man["version"], man["by"], man["boards"]), ("1.0.0", "mooboard", ["s3", "p4"]), folder)
+            version = "1.0.1" if folder == BREW else "1.0.0"
+            self.assertEqual((man["version"], man["by"], man["boards"]), (version, "mooboard", ["s3", "p4"]), folder)
 
     def test_ids_are_new_to_the_store(self):
         ids = {}
