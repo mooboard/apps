@@ -2,7 +2,7 @@
   "format": 3,
   "id": "github-counter",
   "name": "GitHub Counter",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "by": "mooboard",
   "description": "Your GitHub followers, a repo's stars, or your contribution streak. No key needed.",
   "category": "Tools",

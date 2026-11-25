@@ -2,7 +2,7 @@
   "format": 3,
   "id": "youtube-subscribers",
   "name": "YouTube Subscribers",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "by": "mooboard",
   "description": "Your channel's subscribers, views, or videos, with your own YouTube API key.",
   "category": "Tools",

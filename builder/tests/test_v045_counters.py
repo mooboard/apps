@@ -170,8 +170,8 @@ class GitHubCounterApp(unittest.TestCase):
     def test_the_count_rolls_up_then_holds(self):
         a = app(GITHUB, github_feeds())
         early, settled, later = frame(a, 200), frame(a, 2500), frame(a, 4000)
-        self.assertNotEqual(region(early, 32, 126), region(settled, 32, 126))
-        self.assertEqual(region(settled, 32, 126), region(later, 32, 126))
+        self.assertNotEqual(region(early, 45, 126), region(settled, 45, 126))
+        self.assertEqual(region(settled, 45, 126), region(later, 45, 126))
 
     def test_a_failed_refresh_keeps_the_count_with_a_dot(self):
         feeds = github_feeds()
@@ -186,10 +186,63 @@ class GitHubCounterApp(unittest.TestCase):
         pictures = []
         for show in ("Followers", "Stars", "Streak"):
             a = app(GITHUB, github_feeds(), {"show": show, "user": "torvalds" if show == "Streak" else "octocat"})
-            shots = [region(frame(a, ms), 2, 30) for ms in range(3000, 6000, 250)]
+            shots = [region(frame(a, ms), 0, 128) for ms in range(3000, 6000, 250)]
             self.assertGreater(len(set(map(tuple, shots))), 1, show)
             pictures.append(shots[0])
         self.assertEqual(len(set(map(tuple, pictures))), 3)
+
+    def settled(self, settings, feeds, ms=3000):
+        a = app(GITHUB, feeds, settings)
+        frame(a, 0)
+        return frame(a, ms)
+
+    def margins(self, rgb):
+        lit = [(x, y) for y in range(32) for x in range(128) if host.at(rgb, x, y) != (0, 0, 0)]
+        xs, ys = [x for x, _ in lit], [y for _, y in lit]
+        return min(xs), 127 - max(xs), min(ys), 31 - max(ys)
+
+    def test_the_picture_and_its_words_sit_in_the_middle_for_every_count(self):
+        """ms 3000 has no spark at the star's edge and no plus over the people, so the box is the group's own"""
+        followers, stars = {"show": "Followers", "user": "octocat"}, {"show": "Stars", "user": "octocat"}
+        streak = {"show": "Streak", "user": "torvalds"}
+        cases = [(followers, github_feeds(followers=n)) for n in (6, 42, 25367, 888888, 8880000, 88888888)]
+        cases += [(stars, github_feeds()), (stars, github_feeds(stars=7)), (streak, github_feeds()),
+                  (streak, github_feeds(levels="1" * 367)), (followers, None), (stars, None),
+                  ({"show": "Stars", "repo": "x"}, github_feeds())]
+        for settings, feeds in cases:
+            left, right, top, bottom = self.margins(self.settled(settings, feeds, 3200))
+            self.assertLessEqual(abs(left - right), 2, (settings, left, right))
+            self.assertLessEqual(abs(top - bottom), 2, (settings, top, bottom))
+            self.assertGreaterEqual(min(left, right), 2, settings)
+
+    def test_the_old_left_hug_is_gone(self):
+        left, right, _, _ = self.margins(self.settled({"show": "Followers", "user": "octocat"},
+                                                      github_feeds(followers=6), 3200))
+        self.assertGreater(left, 15)
+
+    def flame(self, ms):
+        rgb = self.settled({"show": "Streak", "user": "torvalds"}, github_feeds(), ms)
+        fire = lambda p: p[0] > 200 and p[2] < 160 and p != (255, 255, 255)
+        return [[x for x in range(128) if fire(host.at(rgb, x, y))] for y in range(32)]
+
+    def test_the_flame_loops_every_1600_ms(self):
+        loop = [self.flame(3200 + k * 200) for k in range(8)]
+        self.assertEqual(loop, [self.flame(4800 + k * 200) for k in range(8)])
+        self.assertGreaterEqual(len({str(f) for f in loop}), 4)
+
+    def test_the_flame_is_one_even_shape(self):
+        for k in range(8):
+            rows = self.flame(3200 + k * 200)
+            for y, xs in enumerate(rows):
+                if xs:   # no spikes: each row is one run
+                    self.assertEqual(xs, list(range(xs[0], xs[-1] + 1)), (k, y))
+            self.assertEqual([y for y, xs in enumerate(rows) if xs][-1], 25, k)
+        still = self.flame(3200)
+        mid = [(xs[0] + xs[-1]) / 2 for xs in still if xs]
+        self.assertEqual(len(set(mid)), 1)
+        widths = [len(xs) for xs in still if xs]
+        self.assertEqual(widths[:13], sorted(widths[:13]))
+        self.assertEqual(max(widths), 13)
 
     def test_night_is_dim(self):
         for show in ("Followers", "Stars", "Streak"):
@@ -271,15 +324,15 @@ class YouTubeSubscribersApp(unittest.TestCase):
         self.assertEqual(a.state()["count"], "2.56M subscribers")
         self.assertEqual(host.at(rgb, 126, 2), STALE)
 
-    def test_the_bell_is_teal_and_rings(self):
-        """the store's own mark, a bell, and never a red play button like YouTube's logo"""
+    def test_the_mark_is_a_red_play_button_that_glows(self):
         a = app(YOUTUBE, youtube_feeds(), self.ID)
         shots = [region(frame(a, ms), 2, 30) for ms in range(3000, 6000, 250)]
         self.assertGreater(len(set(map(tuple, shots))), 1)
-        self.assertGreater(len([p for p in shots[0] if teal(p)]), 60)
         for feeds in (youtube_feeds(), None):
-            rgb = frame(app(YOUTUBE, feeds, self.ID))
-            self.assertEqual([p for p in host.lit(rgb) if youtube_red(p)], [])
+            mark = region(frame(app(YOUTUBE, feeds, self.ID)), 2, 30)
+            self.assertGreater(len([p for p in mark if youtube_red(p)]), 200)
+            self.assertGreater(len([p for p in mark if min(p) > 200]), 30)
+            self.assertEqual([p for p in mark if teal(p)], [])
 
     def test_night_is_dim(self):
         for feeds in (youtube_feeds(), None):
@@ -318,7 +371,7 @@ class CounterStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", "Tools"), folder)
-            self.assertEqual((man["version"], man["minFirmware"]), ("1.0.0", "0.4.4"), folder)
+            self.assertEqual((man["version"], man["minFirmware"]), ("1.0.1", "0.4.4"), folder)
 
     def test_github_reads_public_endpoints_with_no_key_and_minds_the_rate_limit(self):
         man = self.man(GITHUB)
@@ -445,10 +498,11 @@ class CounterLedIcons(unittest.TestCase):
         gold = lambda p: p[0] > 200 and p[1] > 150 and p[2] < 90
         self.assertTrue(all(sum(1 for p in f if gold(p)) >= 9 for f in self.frames(GITHUB)))
 
-    def test_youtube_subscribers_is_a_teal_bell_and_no_red_in_any_frame(self):
+    def test_youtube_subscribers_is_a_red_play_button_in_every_frame(self):
         for f in self.frames(YOUTUBE):
-            self.assertGreaterEqual(sum(1 for p in f if teal(p)), 30)
-            self.assertFalse([p for p in f if youtube_red(p)])
+            self.assertGreaterEqual(sum(1 for p in f if youtube_red(p)), 50)
+            self.assertEqual(sum(1 for p in f if min(p) > 200), 12)
+            self.assertFalse([p for p in f if teal(p)])
 
 
 if __name__ == "__main__":
