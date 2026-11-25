@@ -130,6 +130,7 @@ return {
     local feed = (own and data.link or data.board) or {}
     local value = feed.value
     if not value then
+      if feed.status == "error" then return say("TRANSIT IS BUSY", 8, "TRYING AGAIN", 19, "Transit is busy") end
       local dots = (ctx.monoMs // 400) % 4
       screen.text(string.sub("...", 1, dots), 2, 25, 11, SOFT)
       return
@@ -150,7 +151,10 @@ return {
     end
     local name = own and "My stop" or (value.at and value.at.name) or "Your stop"
     screen.text(string.sub(tostring(name), 1, 19), 2, 8, 6, DIM)
-    if first then state.next = first.route .. " " .. ((first.at - now) // 60) .. " min" else
+    if first then
+      local mins = (first.at - now) // 60
+      state.next = first.route .. " " .. (mins <= 0 and "now" or (mins .. " min"))
+    else
       screen.text("NONE SOON", 30, 24, 9, SOFT)
       state.next = "None soon"
     end
