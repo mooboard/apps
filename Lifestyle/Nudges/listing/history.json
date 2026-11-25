@@ -1,4 +1,5 @@
 [
+  {"version": "1.2", "date": "2026-11-25", "notes": "On boards with the newest software, a reminder pops up over whatever is on screen, then goes away."},
   {"version": "1.1", "date": "2026-11-25", "notes": "Water Reminder and Sit Stand are now part of Nudges. A reminder plays a short animation and a sound, then goes away. The glass is straight, and you can snooze."},
   {"version": "1.0", "date": "2026-11-19", "notes": "First release. A glass and a figure remind you to drink water and to switch between sitting and standing, quiet at night."}
 ]

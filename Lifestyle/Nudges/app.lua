@@ -133,6 +133,39 @@ local function finish(kind)
   moment = nil
 end
 
+-- quiet hours push it past their end
+local function afterQuiet(ctx, at, every)
+  local q = QUIET[settings.quiet]
+  if not q then return at end
+  local offset = (ctx.hour * 3600 + ctx.minute * 60 + (ctx.second or 0) - now) % 86400
+  local local_at = (at + offset) % 86400
+  local h = local_at // 3600
+  local inside
+  if q[1] > q[2] then inside = h >= q[1] or h < q[2] else inside = h >= q[1] and h < q[2] end
+  if not inside then return at end
+  return at + (q[2] * 3600 - local_at) % 86400 + every
+end
+
+-- the board raises it then
+local function ask(ctx)
+  if not popup then return end
+  local at, every
+  for _, kind in ipairs({"water", "stand"}) do
+    if shows(kind) then
+      local d = state[kind .. "_at"] + mins(kind) * 60
+      if not at or d < at then at, every = d, mins(kind) * 60 end
+    end
+  end
+  if not at then popup.clear() return end
+  at = afterQuiet(ctx, math.max(at, state.snooze or 0), every)
+  popup.at(at, 10, every)
+end
+
+local function handBack(ctx)
+  ask(ctx)
+  if ctx.popup and popup then popup.done() end
+end
+
 local function due()
   for _, kind in ipairs({"water", "stand"}) do
     if shows(kind) and left(kind) <= 0 then return kind end
@@ -166,6 +199,7 @@ return {
       -- fresh timers after quiet
       state.water_at, state.stand_at, state.snooze, moment = now, now, 0, nil
       idle(LOOKS.Rest, true)
+      handBack(ctx)
       return
     end
     if moment then
@@ -181,6 +215,7 @@ return {
     end
     if not moment then
       idle(LOOKS.Calm, false)
+      handBack(ctx)
       return
     end
     for _, kind in ipairs({"water", "stand"}) do

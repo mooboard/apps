@@ -2,7 +2,7 @@
 
 Short reminders to drink water and to switch between sitting and standing.
 
-When it's time, a glass fills or a figure gets up, and boards with a speaker play a short sound. After a few seconds the reminder goes away and its timer starts over. Between reminders, Nudges shows the time left for each.
+When it's time, a glass fills or a figure gets up, and boards with a speaker play a short sound. After a few seconds the reminder goes away and its timer starts over. On boards with the newest software, it pops up over whatever is on screen. Between reminders, Nudges shows the time left for each.
 
 In your board's web app, press I drank or I switched to start a timer over early. Press Snooze 10 min to hold every reminder for a little longer.
 
