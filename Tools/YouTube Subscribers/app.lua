@@ -1,16 +1,13 @@
--- YouTube Subscribers: a channel's subscribers, views, or videos from the YouTube Data API with the owner's own key,
--- which the board sends in a header and never in a URL. The channel is an ID or a handle, so one feed asks by ID and
--- the other by handle, each 1 unit of the key's 10,000 a day, about 200 a day together + the board's Lua has no string
--- patterns, so the text helpers walk the characters
+-- channel counts, mooboard route
 local DAY = {
   number = {255, 255, 255}, label = {170, 170, 170}, words = {220, 220, 220}, red = {255, 0, 51}, play = {255, 255, 255},
   stale = {255, 149, 0},
 }
 local ROLL_MS = 1200
-local NO_KEY = "configure the source credentials"
 local REFUSED = "data source returned an error"
-local SHOW = {["Subscribers"] = {"subscriberCount", "subscriber", "SUBSCRIBERS"},
-  ["Views"] = {"viewCount", "view", "VIEWS"}, ["Videos"] = {"videoCount", "video", "VIDEOS"}}
+local UNREACHABLE = "data source is unreachable"
+local SHOW = {["Subscribers"] = {"subscribers", "subscriber", "SUBSCRIBERS"},
+  ["Views"] = {"views", "view", "VIEWS"}, ["Videos"] = {"videos", "video", "VIDEOS"}}
 
 local function paint(rgb, ctx, k)
   k = (k or 1) * (ctx.night and 0.45 or 1)
@@ -53,62 +50,26 @@ local function trimmed(s)
   return s:sub(a, b)
 end
 
-local function handle(s)
-  s = tostring(s)
-  if s:sub(1, 1) == "@" then s = s:sub(2) end
-  return s:lower()
-end
-
--- an ID matches as it is, and a handle with or without its @ and in any case
-local function matches(item, channel)
-  if type(item) ~= "table" then return false end
-  if item.id == channel then return true end
-  local custom = type(item.snippet) == "table" and item.snippet.customUrl
-  return type(custom) == "string" and handle(custom) == handle(channel)
-end
-
--- the channel's item and its feed, or nil and whether either feed still holds another channel's answer
-local function found(d, channel)
-  local other = false
-  for _, key in ipairs({"byid", "byhandle"}) do
-    local feed = d[key] or {}
-    local items = type(feed.value) == "table" and feed.value.items
-    if type(items) == "table" and #items > 0 then
-      if matches(items[1], channel) then return items[1], feed end
-      other = true
-    end
-  end
-  return nil, other
-end
-
-local function empty(feed)
-  local v = feed.value
-  return feed.status == "ok" and type(v) == "table" and (v.items == nil or #v.items == 0)
-end
-
--- the count, its unit, its label, and whether it's stale, or nil and the words to show instead
+-- count, unit, label, stale
 local function reading()
-  local d = type(data) == "table" and data or {}
+  local feed = type(data) == "table" and type(data.yt) == "table" and data.yt or {}
   local channel = trimmed(settings.channel)
   local show = SHOW[settings.show] or SHOW.Subscribers
-  local item, feed = found(d, channel)
-  if item then
-    local stats = type(item.statistics) == "table" and item.statistics or {}
-    if show[1] == "subscriberCount" and (stats.hiddenSubscriberCount == true or stats.subscriberCount == nil) then
+  if channel == "" then return nil, "Add a channel name", {"ADD A", "CHANNEL NAME"} end
+  local v = feed.value
+  -- only this channel's answer
+  if type(v) == "table" and type(v.asked) == "string" and trimmed(v.asked) == channel then
+    if v.error == "not_found" then return nil, "Channel not found", {"CHANNEL NOT", "FOUND"} end
+    if show[1] == "subscribers" and (v.hidden == true or v.subscribers == nil) then
       return nil, "Subscribers hidden", {"SUBSCRIBERS", "HIDDEN"}
     end
-    local n = tonumber(stats[show[1]])
+    local n = tonumber(v[show[1]])
     if n then return n, show[2], show[3], feed.status ~= nil and feed.status ~= "ok" end
-    return nil, "Waiting for YouTube", {"WAITING FOR", "YOUTUBE"}
   end
-  local a, b = d.byid or {}, d.byhandle or {}
-  if a.error == NO_KEY or b.error == NO_KEY then return nil, "Add your API key", {"ADD YOUR", "API KEY"} end
-  if not feed then
-    if (empty(a) and (empty(b) or b.error == REFUSED)) or (empty(b) and a.error == REFUSED) then
-      return nil, "Channel not found", {"CHANNEL NOT", "FOUND"}
-    end
-    if a.error == REFUSED and b.error == REFUSED then return nil, "Check your API key", {"CHECK YOUR", "API KEY"} end
+  if feed.status == "offline" or feed.error == "offline" or feed.error == UNREACHABLE then
+    return nil, "No connection", {"NO", "CONNECTION"}
   end
+  if feed.error == REFUSED then return nil, "Try again later", {"TRY AGAIN", "LATER"} end
   return nil, "Waiting for YouTube", {"WAITING FOR", "YOUTUBE"}
 end
 
