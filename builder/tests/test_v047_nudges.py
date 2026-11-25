@@ -283,9 +283,10 @@ class NudgesStoreRules(unittest.TestCase):
         self.assertIn("nudges", listed)
         self.assertNotIn("water-reminder", listed)
         self.assertNotIn("sit-stand", listed)
-        ids = [self.build.load_app(ROOT, c, f)[0]["id"] for c, f in self.build.find_apps(ROOT)]
-        self.assertNotIn("water-reminder", ids)
-        self.assertNotIn("sit-stand", ids)
+        folders = [f for _, f in self.build.find_apps(ROOT)]
+        self.assertIn("Nudges", folders)
+        self.assertNotIn("Water Reminder", folders)
+        self.assertNotIn("Sit Stand", folders)
 
     def test_the_committed_listings_are_the_folders_own(self):
         listed = json.loads((ROOT / "listings.json").read_text(encoding="utf-8"))["apps"]["nudges"]
