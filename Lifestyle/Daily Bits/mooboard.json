@@ -1,0 +1,17 @@
+{
+  "format": 2,
+  "id": "daily-bits",
+  "name": "Daily Bits",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Fun facts, jokes, words, and quotes in one app.",
+  "category": "Lifestyle",
+  "uses": "dailybits",
+  "minFirmware": "0.4.7-alpha.1",
+  "settings": [
+    {"key": "facts", "type": "toggle", "label": "Facts", "default": true},
+    {"key": "jokes", "type": "toggle", "label": "Jokes", "default": true},
+    {"key": "word", "type": "toggle", "label": "Word", "default": true},
+    {"key": "quotes", "type": "toggle", "label": "Quotes", "default": true}
+  ]
+}

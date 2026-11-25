@@ -71,7 +71,8 @@ CATALOG_USES = ("pong", "snake", "blocks", "maze", "aquarium", "lava", "aurora",
                 "game",   # the game vm's abi 1 programs u653 + after the rest as the firmware's table has it c3741
                 "doom",   # the real doom engine after the game vm, renderer 62 c3870
                 "christmas",   # the Christmas ambiance after doom, renderer 63 u805 c6157
-                "limits")   # the Claude Code plan limits after christmas, renderer 64 u910 c7680
+                "limits",   # the Claude Code plan limits after christmas, renderer 64 u910 c7680
+                "dailybits")   # facts, jokes, word, quotes
 USES = ("prayer", "countdown", "sketch", "life", "plasma", "starfield", "fireplace") + CATALOG_USES   # the firmware's renderers (pw::AppRenderer), in its order
 SPEED = {"speed": ("choice", 3)}
 SPEED_COLORS = dict(SPEED, colors=("choice", 2))
@@ -158,6 +159,7 @@ RENDERER_KEYS = {
     "doom": _row("card"),   # no settings, the pad or the wad's own demos c3875
     "christmas": _row("card", {"scene": ("choice", 2)}),   # village or sleigh u805 c6157
     "limits": _row("card", needs=("clock",)),   # no settings, the computer's script sends its numbers u910 c7680
+    "dailybits": _row("card", {kind: ("toggle", 0) for kind in ("facts", "jokes", "word", "quotes")}, needs=("clock",)),
 }
 CATALOG_FIRMWARE = (0, 3, 1)   # the first firmware that carries the catalog's renderers u534
 # a renderer added after the first catalog firmware and the firmware that first draws it u574 c3247
@@ -177,6 +179,7 @@ RUNTIMES = {"game": "game", "lua54": "lua"}   # uses to index2's runtime + the l
 USES_FIRMWARE["doom"] = "0.4.0-alpha.4"
 USES_FIRMWARE["christmas"] = (0, 4, 4)   # the firmware that first draws the Christmas ambiance u805
 USES_FIRMWARE["limits"] = (0, 4, 4)   # the firmware that first draws Limits u910
+USES_FIRMWARE["dailybits"] = "0.4.7-alpha.1"   # the first 0.4.7 build
 # a game's light moments u757 c5365 + its manifest's "lights" maps an event its renderer raises (pw_scenes store
 # kEvents, in their order) to a look (pw_model GameGlow kCueNames past flash) + older boards refuse the key, and a vm
 # game's cue op, so either needs this firmware in pw_ota's order + each look's pulses, on, off, fade ms and color (gameCueLook)
@@ -789,6 +792,9 @@ def package_data(uses, data):
         import game
         return {"game.bin": game.compile_game(data["game.json"]) if "game.json" in data
                 else game.validate_binary(data["game.bin"])}
+    if uses == "dailybits":   # each list cut as its own app's
+        return {kind + ".json": package_data(kind, {"list.json": data[kind + ".json"]})["list.json"]
+                for kind in BIT_KINDS}
     keep = LIST_KEEP.get(uses)
     if keep is None:
         return data
@@ -834,6 +840,18 @@ USES_CHECKS.update({uses: check_list for uses in ("word", "quotes", "facts", "jo
 USES_CHECKS.update({"word": check_words, "quotes": check_quotes})   # c2948
 USES_CHECKS.update({"facts": check_facts, "jokes": check_jokes})   # c3135
 USES_CHECKS.update({"game": check_game, "doom": check_doom})   # u653 c3874
+BIT_KINDS = ("facts", "jokes", "word", "quotes")   # Daily Bits' lists, data/<kind>.json
+
+
+def check_dailybits(data, where):
+    """Daily Bits carries the four list apps' lists, each held to its own app's rules"""
+    if sorted(data) != sorted(kind + ".json" for kind in BIT_KINDS):
+        raise Refused("%s: its data/ is facts.json, jokes.json, quotes.json, and word.json alone" % where)
+    for kind in BIT_KINDS:
+        USES_CHECKS[kind]({"list.json": data[kind + ".json"]}, "%s %s" % (where, kind))
+
+
+USES_CHECKS["dailybits"] = check_dailybits
 
 
 def check_size(app_id, size, boards, what=""):

@@ -22,12 +22,12 @@ FANTASY, CASSETTE = "Lifestyle/Fantasy Football", "Ambiance/Vintage Cassette Dec
 STOCKS, SKETCH, BLOCKS = "Tools/Stocks", "Tools/Pixel Sketch", "Games/Falling Blocks"
 GITHUB, YOUTUBE, TIDE = "Tools/GitHub Counter", "Tools/YouTube Subscribers", "Lifestyle/Tide Watch"
 VFD = "Ambiance/HiFi VFD Spectrum"
-TALLY, INTERVALS, JOKE, TARGET = ("Tools/Tally Counter", "Tools/Intervals", "Lifestyle/Joke of the Day",
+TALLY, INTERVALS, JOKE, TARGET = ("Tools/Tally Counter", "Tools/Intervals", "Lifestyle/Daily Bits",   # the joke face moved here
                                   "Games/Target Practice")
 VERSIONS = {FANTASY: "1.0.1", CASSETTE: "1.0.1", STOCKS: "1.0.1", SKETCH: "1.0.1", BLOCKS: "1.1.1",
-            GITHUB: "1.0.1", YOUTUBE: "1.1.0", TALLY: "1.0.1", INTERVALS: "1.0.1", JOKE: "1.0.1", TARGET: "1.2.1",
+            GITHUB: "1.0.1", YOUTUBE: "1.1.0", TALLY: "1.0.1", INTERVALS: "1.0.1", TARGET: "1.2.1",
             "Ambiance/Bonsai Life": "1.0.1", "Ambiance/Fireplace": "1.0.1", "Games/Game of Life": "1.0.1",
-            "Games/Snake": "1.1.1", "Lifestyle/Fun Facts": "1.0.1", "Lifestyle/Habit Streaks": "1.0.1",
+            "Games/Snake": "1.1.1", "Lifestyle/Habit Streaks": "1.0.1",
             "Lifestyle/OK to Wake": "1.0.1", "Lifestyle/Pooja": "2.1.1", "Tools/Scoreboard": "1.0.1",
             "Tools/Transit": "1.2.1", "Tools/Countdowns": "1.0.1", "Tools/Dice": "1.0.1", "Games/Minesweeper": "1.2.1"}
 ROUND = [0, 4, 8, 8, 10, 10, 10, 10, 8, 8, 4, 0]     # a 10 wide pixel circle, row by row
@@ -250,13 +250,13 @@ class Circles(unittest.TestCase):
         self.assertEqual(red[9], 52)
 
     def test_the_joke_face_is_a_true_circle_edge_to_edge(self):
-        for n, frame in enumerate(led(JOKE)):
+        for n, frame in enumerate(led(JOKE)[:8]):
             self.assertEqual(spans(frame), [4, 8, 10, 10, 12, 12, 12, 12, 10, 10, 8, 4], n)
             self.assertTrue(mirrored(frame), n)
             self.assertEqual(margins(frame), (0, 0, 0, 0), n)
 
     def test_the_laughing_face_keeps_its_grin_and_tongue_in_the_middle(self):
-        laugh = led(JOKE)[1]
+        laugh = led(JOKE)[4]
         self.assertEqual([x for x in range(12) if laugh[5][x] == (255, 255, 255)], list(range(2, 10)))
         self.assertEqual([x for x in range(12) if laugh[7][x] == (255, 59, 48)], [5, 6])
 
