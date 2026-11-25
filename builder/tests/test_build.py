@@ -635,7 +635,7 @@ class Signature(unittest.TestCase):
 def word_guess(**changes):
     # no settings, so the legacy index lists it
     out = dict(manifest(id="word-guess", name="Word Guess", uses="wordguess", category="Games", minFirmware="0.4.0",
-                        description="Find the five-letter word in six tries."))
+                        description="Find the five-letter word."))
     out.update(changes)
     return {key: value for key, value in out.items() if value is not None}
 

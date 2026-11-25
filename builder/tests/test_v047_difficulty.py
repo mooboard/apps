@@ -54,6 +54,11 @@ class Manifests(unittest.TestCase):
             for old in ("Speed:", "Game speed:", "Gravity:"):
                 self.assertNotIn(old, readme, folder)
 
+    def test_word_guess_does_not_promise_six_tries(self):
+        self.assertEqual(manifest("Word Guess")["description"], "Find the five-letter word.")
+        readme = (ROOT / "Games" / "Word Guess" / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("six tries", readme)
+
     def test_listings_carry_the_new_history(self):
         listings = json.loads((ROOT / "listings.json").read_text(encoding="utf-8"))["apps"]
         for folder, version in VERSIONS.items():
