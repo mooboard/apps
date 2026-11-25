@@ -411,6 +411,23 @@ class TransitApp(unittest.TestCase):
         a, rgb = self.show({"board": {"status": "loading"}})
         self.assertNotIn("next", a.state())
 
+    def test_a_failed_first_answer_says_busy(self):
+        for data in ({"board": {"status": "error"}}, {"board": {"status": "error", "value": None}}):
+            a, rgb = self.show(data)
+            self.assertEqual(a.state()["next"], "Transit is busy")
+            self.assertGreater(host.count_lit(rgb), 30)
+            self.assertEqual(rgb, a.rt.frame(host.ctx(ms=400, epoch=BASE)))
+        a = app(self.F, self.LINK, {"link": {"status": "error"}})
+        a.rt.frame(host.ctx(ms=0, epoch=BASE))
+        self.assertEqual(a.state()["next"], "Transit is busy")
+
+    def test_an_arrival_this_minute_or_just_past_reads_now(self):
+        for sec in (-30, -1, 0, 59):
+            data = self.board(("77", "", "Arlington Hts", 0))
+            data["board"]["value"]["arrivals"][0]["at"] = BASE + sec
+            self.assertEqual(self.next_of(data), "77 now", sec)
+        self.assertEqual(self.next_of(self.board(("77", "", "Arlington Hts", 1))), "77 1 min")
+
     def test_a_failed_refresh_keeps_the_times_with_a_mark(self):
         data = self.board(("77", "", "Arlington Hts", 3))
         data["board"]["status"] = "error"
@@ -428,7 +445,8 @@ class TransitApp(unittest.TestCase):
         cases = [self.board(("77", "#ffc72c", "Arlington Heights via Mass Ave", 3), ("Red", "#da291c", "Alewife", 120),
                             name="Massachusetts Ave at Waterhouse St"),
                  self.board(("CR-Fitchburg", "", "", 0)), self.board(), {"board": {"status": "ok", "value": {"error": "place"}}},
-                 {"board": {"status": "ok", "value": {"setup": True}}}, {"board": {"status": "loading"}}]
+                 {"board": {"status": "ok", "value": {"setup": True}}}, {"board": {"status": "loading"}},
+                 {"board": {"status": "error"}}]
         for data in cases:
             for ms in (0, 400, 800):
                 rgb = self.show(data, ms=ms)[1]
