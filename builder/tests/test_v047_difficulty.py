@@ -23,7 +23,7 @@ GAME_USES = ("pong", "snake", "blocks", "maze", "breakout", "invaders", "flappy"
              "pixelpinball", "microrogue", "spacelander", "dinorunner", "missiledefense", "minesweeper", "wordguess",
              "game")
 SPEED_USES = ("lava", "aurora", "raincode", "synthwave", "dune")
-FLOOR = "0.4.7-alpha.1"
+FLOOR = "0.4.7-alpha.2"
 
 
 def manifest(folder):
@@ -43,6 +43,11 @@ class Manifests(unittest.TestCase):
             self.assertNotIn("Speed", [s["label"] for s in man["settings"]], folder)
             self.assertEqual(man["version"], version, folder)
             self.assertGreaterEqual(build.order(man["minFirmware"]), build.order(FLOOR), folder)
+
+    def test_the_floor_is_the_first_firmware_with_the_key(self):
+        self.assertEqual(build.DIFFICULTY_FIRMWARE, FLOOR)
+        for folder in VERSIONS:
+            self.assertEqual(manifest(folder)["minFirmware"], FLOOR, folder)
 
     def test_each_history_and_readme_say_so(self):
         for folder, version in VERSIONS.items():
