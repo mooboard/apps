@@ -2,22 +2,22 @@
   "format": 2,
   "id": "pixel-pinball",
   "name": "Pixel Pinball",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "by": "mooboard",
   "description": "Arcade pinball with bumpers, drop targets, and flippers.",
   "category": "Games",
   "uses": "pixelpinball",
-  "minFirmware": "0.4.2-alpha.1",
+  "minFirmware": "0.4.7-alpha.1",
   "settings": [
     {
-      "key": "speed",
+      "key": "difficulty",
       "type": "choice",
-      "label": "Speed",
+      "label": "Difficulty",
       "default": "Normal",
       "options": [
-        "Slow",
+        "Easy",
         "Normal",
-        "Fast"
+        "Hard"
       ]
     },
     {
