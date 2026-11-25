@@ -2,22 +2,22 @@
   "format": 2,
   "id": "micro-rogue",
   "name": "Tiny Dungeon Crawler",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "by": "mooboard",
   "description": "A retro dungeon crawl with monsters and loot.",
   "category": "Games",
   "uses": "microrogue",
-  "minFirmware": "0.4.2-alpha.1",
+  "minFirmware": "0.4.7-alpha.1",
   "settings": [
     {
-      "key": "speed",
+      "key": "difficulty",
       "type": "choice",
-      "label": "Speed",
+      "label": "Difficulty",
       "default": "Normal",
       "options": [
-        "Slow",
+        "Easy",
         "Normal",
-        "Fast"
+        "Hard"
       ]
     },
     {
