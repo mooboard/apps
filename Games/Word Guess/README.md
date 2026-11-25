@@ -6,6 +6,6 @@ Green is the right letter in the right spot, and yellow is the right letter in a
 
 ## Settings
 
-- Speed: slow, normal, or fast.
+- Difficulty: easy, normal, or hard.
 
 It shows for 15 seconds each minute, after the clock. Change its settings in your board's web app.
