@@ -16,7 +16,7 @@ game-specific VM opcode.
 1. Create `Games/My Game/` with `mooboard.json`, a 32×32 `icon.png`, a README,
    and `data/game.json`.
 2. Use a new app ID, `"category": "Games"`, `"uses": "game"`, and
-   `"minFirmware": "0.4.7-alpha.1"` in the usual format-2 manifest. An optional `difficulty`
+   `"minFirmware": "0.4.7-alpha.2"` in the usual format-2 manifest. An optional `difficulty`
    choice uses Easy, Normal, and Hard, in that order.
 3. Write the game source below as plain JSON assembly.
 4. Run `python3 builder/build.py --out /private/tmp/my-games`. The builder

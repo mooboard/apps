@@ -1339,7 +1339,7 @@ class Lights(unittest.TestCase):
                     self.assertNotIn("lights", man)
                     continue
                 # DOOM 1.2's tables need 0.4.5 (firmware c8806) + difficulty needs 0.4.7
-                self.assertEqual(man["minFirmware"], "0.4.5-alpha.1" if man["uses"] == "doom" else "0.4.7-alpha.1")
+                self.assertEqual(man["minFirmware"], "0.4.5-alpha.1" if man["uses"] == "doom" else "0.4.7-alpha.2")
                 if man["uses"] == "game":
                     self.assertNotIn("lights", man)
                     src = json.loads(read(os.path.join(REPO, "Games", folder, "data", "game.json")))

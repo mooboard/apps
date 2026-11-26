@@ -7,7 +7,7 @@
   "description": "Arcade pinball with bumpers, drop targets, and flippers.",
   "category": "Games",
   "uses": "pixelpinball",
-  "minFirmware": "0.4.7-alpha.1",
+  "minFirmware": "0.4.7-alpha.2",
   "settings": [
     {
       "key": "difficulty",

@@ -7,7 +7,7 @@
   "description": "A little bird flies itself through the pipes.",
   "category": "Games",
   "uses": "flappy",
-  "minFirmware": "0.4.7-alpha.1",
+  "minFirmware": "0.4.7-alpha.2",
   "settings": [
     {
       "key": "difficulty",

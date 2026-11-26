@@ -7,7 +7,7 @@
   "description": "Classic Snake",
   "category": "Games",
   "uses": "snake",
-  "minFirmware": "0.4.7-alpha.1",
+  "minFirmware": "0.4.7-alpha.2",
   "settings": [
     {
       "key": "difficulty",
