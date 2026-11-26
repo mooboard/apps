@@ -154,6 +154,9 @@ return {
     if first then
       local mins = (first.at - now) // 60
       state.next = first.route .. " " .. (mins <= 0 and "now" or (mins .. " min"))
+    elseif value.wait then
+      screen.text("TIMES UPDATING", 13, 24, 9, SOFT)
+      state.next = "Times updating"
     else
       screen.text("NONE SOON", 30, 24, 9, SOFT)
       state.next = "None soon"
