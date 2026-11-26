@@ -7,7 +7,7 @@
   "description": "The next bus or train at your stop.",
   "category": "Tools",
   "runtime": "lua54",
-  "minFirmware": "0.4.7",
+  "minFirmware": "0.4.7-alpha.2",
   "boards": ["s3", "p4"],
   "settings": [
     {"key": "feed", "type": "text", "label": "Location", "default": "none", "max": 256},
