@@ -401,6 +401,13 @@ class TransitApp(unittest.TestCase):
         self.assertEqual(self.next_of(self.board()), "None soon")
         self.assertEqual(self.next_of(self.board(("77", "", "Gone", -10))), "None soon")
 
+    def test_a_list_that_ran_out_says_times_are_updating(self):
+        for data in (self.board(live=False, wait=True), self.board(("77", "", "Gone", -10), live=False, wait=True)):
+            a, rgb = self.show(data)
+            self.assertEqual(a.state()["next"], "Times updating")
+            self.assertNotEqual(rgb, self.show(self.board(live=False))[1])
+        self.assertEqual(self.next_of(self.board(("77", "", "Arlington Hts", 3), live=False, wait=True)), "77 3 min")
+
     def test_a_place_or_stop_that_is_not_found_says_so(self):
         for error, words in (("place", "Location not found"), ("stops", "No stops near there")):
             a, rgb = self.show({"board": {"status": "ok", "value": {"error": error}}})
@@ -446,7 +453,7 @@ class TransitApp(unittest.TestCase):
                             name="Massachusetts Ave at Waterhouse St"),
                  self.board(("CR-Fitchburg", "", "", 0)), self.board(), {"board": {"status": "ok", "value": {"error": "place"}}},
                  {"board": {"status": "ok", "value": {"setup": True}}}, {"board": {"status": "loading"}},
-                 {"board": {"status": "error"}}]
+                 {"board": {"status": "error"}}, self.board(live=False, wait=True)]
         for data in cases:
             for ms in (0, 400, 800):
                 rgb = self.show(data, ms=ms)[1]
