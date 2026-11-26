@@ -182,7 +182,7 @@ USES_FIRMWARE["limits"] = (0, 4, 4)   # the firmware that first draws Limits u91
 # kEvents, in their order) to a look (pw_model GameGlow kCueNames past flash) + older boards refuse the key, and a vm
 # game's cue op, so either needs this firmware in pw_ota's order + each look's pulses, on, off, fade ms and color (gameCueLook)
 LIGHTS_FIRMWARE = "0.4.2-alpha.1"   # every 0.4.2 prototype and the release + the publish raises it
-DIFFICULTY_FIRMWARE = "0.4.7-alpha.1"   # the first firmware that reads a game's difficulty key
+DIFFICULTY_FIRMWARE = "0.4.7-alpha.2"   # the first firmware that reads a game's difficulty key
 LIGHT_LOOKS = ("hit", "powerUp", "explosion", "levelClear", "death", "gameOver")
 LIGHT_DEFAULTS = {"hit": (1, 80, 0, 170, "#ffffff"), "powerUp": (1, 150, 0, 350, "#00ff6e"),
                   "explosion": (1, 100, 0, 500, "#ff5a00"), "levelClear": (1, 250, 0, 600, "#ffc800"),

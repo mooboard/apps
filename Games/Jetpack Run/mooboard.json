@@ -7,7 +7,7 @@
   "description": "Fly through a neon lab, collect coins, and dodge lasers and incoming missiles.",
   "category": "Games",
   "uses": "game",
-  "minFirmware": "0.4.7-alpha.1",
+  "minFirmware": "0.4.7-alpha.2",
   "settings": [
     {
       "key": "difficulty",

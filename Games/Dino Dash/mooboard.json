@@ -7,7 +7,7 @@
   "description": "A dinosaur dashes across the desert, jumping cacti and ducking birds.",
   "category": "Games",
   "uses": "dinorunner",
-  "minFirmware": "0.4.7-alpha.1",
+  "minFirmware": "0.4.7-alpha.2",
   "settings": [
     {
       "key": "difficulty",

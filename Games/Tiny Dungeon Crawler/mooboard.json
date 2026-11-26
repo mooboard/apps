@@ -7,7 +7,7 @@
   "description": "A retro dungeon crawl with monsters and loot.",
   "category": "Games",
   "uses": "microrogue",
-  "minFirmware": "0.4.7-alpha.1",
+  "minFirmware": "0.4.7-alpha.2",
   "settings": [
     {
       "key": "difficulty",
