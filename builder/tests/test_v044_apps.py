@@ -490,7 +490,7 @@ class TransitManifest(unittest.TestCase):
         self.assertEqual((feed["default"], feed["max"]), ("none", 256))   # an old link still fits
         self.assertEqual((stop["default"], stop["max"], stop["from"], "many" in stop), ("", 64, "board", False))
         self.assertEqual((routes["default"], routes["max"], routes["from"], routes["many"]), ("", 64, "board", True))
-        self.assertEqual((man["version"], man["minFirmware"]), ("1.3.0", "0.4.7"))
+        self.assertEqual((man["version"], man["minFirmware"]), ("1.3.0", "0.4.7-alpha.2"))
 
     def test_it_asks_the_mooboard_route_and_an_old_link(self):
         man = json.load(open(ROOT / self.F / "mooboard.json"))
