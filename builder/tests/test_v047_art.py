@@ -29,7 +29,7 @@ VERSIONS = {FANTASY: "1.0.1", CASSETTE: "1.0.1", STOCKS: "1.0.1", SKETCH: "1.0.1
             "Ambiance/Bonsai Life": "1.0.1", "Ambiance/Fireplace": "1.0.1", "Games/Game of Life": "1.0.1",
             "Games/Snake": "1.2.0", "Lifestyle/Habit Streaks": "1.0.1",
             "Lifestyle/OK to Wake": "1.0.1", "Lifestyle/Pooja": "2.1.1", "Tools/Scoreboard": "1.0.1",
-            "Tools/Transit": "1.2.1", "Tools/Countdowns": "1.0.1", "Tools/Dice": "1.0.1", "Games/Minesweeper": "1.3.0"}   # the four games moved on with difficulty
+            "Tools/Transit": "1.3.0", "Tools/Countdowns": "1.0.1", "Tools/Dice": "1.0.1", "Games/Minesweeper": "1.3.0"}   # the four games moved on with difficulty
 ROUND = [0, 4, 8, 8, 10, 10, 10, 10, 8, 8, 4, 0]     # a 10 wide pixel circle, row by row
 NOT_MINE = ("Nudges", "Water Reminder", "Sit Stand")
 BLACK = (0, 0, 0)

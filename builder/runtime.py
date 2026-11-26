@@ -26,7 +26,7 @@ ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'ru
 STATUS_ICONS = ('football', 'basketball', 'soccer')
 LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7'}
 CAPS = ('speaker', 'card', 'buttons', 'wheel', 'light-sensor', 'gaming')
-SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options')
+SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many')
 CONTROL_ORDER = ('key', 'type', 'label', 'arg', 'min', 'max', 'chars', 'add')
 SOURCE_ORDER = ('key', 'url', 'refresh', 'headers', 'near')
 COMPLICATION_ORDER = ('key', 'label', 'source', 'path', 'icon', 'format', 'decimals', 'change', 'size', 'refresh', 'levels')
@@ -99,9 +99,13 @@ def check(man):
             options = setting.get('options')
             refuse(not isinstance(options, list) or not 2 <= len(options) <= 8 or any((not text(v, 16) for v in options)), 'A choice needs 2 to 8 options')
             refuse(len(set(options)) != len(options) or default not in options, 'A choice needs unique options and a matching default')
+        elif kind == 'pick':
+            maximum = setting.get('max')
+            source = setting.get('from')
+            refuse(type(maximum) is not int or not 1 <= maximum <= 256 or (not isinstance(default, str)) or (len(default) > maximum) or (not isinstance(source, str)) or (not KEY.fullmatch(source)) or (type(setting.get('many', False)) is not bool), 'A pick setting needs a default, a max of 1 to 256, and a from')
         else:
-            raise package.Refused('Setting types are text, secret, toggle, color and choice')
-        allowed = {'key', 'type', 'label'} | (set() if kind == 'secret' else {'default'}) | ({'max'} if kind in ('text', 'secret') else {'options'} if kind == 'choice' else set())
+            raise package.Refused('Setting types are text, secret, toggle, color, choice, and pick')
+        allowed = {'key', 'type', 'label'} | (set() if kind == 'secret' else {'default'}) | ({'max'} if kind in ('text', 'secret') else {'options'} if kind == 'choice' else {'max', 'from'} | {'many'} & set(setting) if kind == 'pick' else set())
         refuse(set(setting) != allowed, 'A setting has fields for another type')
     controls = man.get('controls', [])
     refuse(not isinstance(controls, list) or len(controls) > 16, 'An app has at most 16 controls')
@@ -194,6 +198,7 @@ def check(man):
     least = LEVEL_FIRMWARE[man['api']] if 'api' in man else man['minFirmware']
     floor = tuple((int(n) for n in least.split('-')[0].split('.')))
     refuse(newer and floor < (0, 4, 4), 'Complication change, size, refresh, setting paths, and secret settings need minFirmware 0.4.4 or later')
+    refuse(any((s.get('type') == 'pick' for s in settings)) and floor < (0, 4, 7), 'Pick settings need minFirmware 0.4.7 or later')
     placed = any(('levels' in item for item in complications)) or any(('near' in s or '{place.' in str(s.get('url', '')) for s in sources))
     refuse(placed and floor < (0, 4, 4), "Complication levels, the board's place, and near need minFirmware 0.4.4 or later")
     if 'statusIcon' in man:
