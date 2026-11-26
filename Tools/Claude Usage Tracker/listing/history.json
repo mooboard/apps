@@ -1,4 +1,0 @@
-[
-  {"version": "1.1", "date": "2026-11-25", "notes": "Set up with one command from the app's page, which also shows when your board last heard from Claude Code."},
-  {"version": "1.0", "date": "2026-11-19", "notes": "First release. Your Claude Code session and week as two bars, with the session's reset time and the week's reset day."}
-]
