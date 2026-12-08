@@ -4,7 +4,7 @@ The real DOOM engine and its shareware episode on the 128 by 32 panel.
 
 With no game pad it plays the episode's recorded demos. With the game pad on your phone, Up and Down move, Left and Right turn, A fires, and B opens doors. Put the pad down and the demos start again. There is no sound, multiplayer, or saving.
 
-The engine is in the firmware (renderer `doom`, 0.4.0-alpha.4 and later, S3 boards). This app carries the game data, the DOOM v1.9 shareware `DOOM1.WAD`, compressed and cut into `data/wad-0.bin` to `wad-3.bin`. From version 1.2 (firmware 0.4.5 and later) it also carries `data/tables.bin`, the engine's start-up tables, which the firmware no longer keeps in its own flash. The package is about 1.78 MB, under the S3's 2 MB, and installing it needs about 1.84 MB free.
+The engine is in the firmware (renderer `doom`, 0.4.0-alpha.4 and later, S3 boards). This app carries the game data, the DOOM v1.9 shareware `DOOM1.WAD`, compressed and cut into `data/wad-0.bin` to `wad-3.bin`. From version 1.2 (firmware 0.4.5 and later) it also carries `data/tables.bin`, the engine's start-up tables, which the firmware no longer keeps in its own flash. The package is about 1.78 MB, under the S3's 2 MB, and installing it needs about 1.84 MB free. Version 1.2.1 needs firmware 0.4.8, which keeps DOOM in the board's flash even with a microSD card in.
 
 ## Making the data
 
