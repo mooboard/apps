@@ -30,10 +30,13 @@
      "deprecates": [], "removes": []},
     {"level": 8, "firmware": "0.4.5", "frozen": true,
      "adds": ["manifest.api", "manifest.requires", "catalog.row-passed-over", "lua.board.api", "lua.board.has",
-              "lua.board.speaker", "lua.board.card", "lua.ctx.night", "lua.ctx.red"],
+              "lua.board.speaker", "lua.board.card", "lua.ctx.night", "lua.ctx.red", "manifest.statusIcon"],
      "deprecates": [], "removes": []},
-    {"level": 9, "firmware": "0.4.7", "frozen": false,
+    {"level": 9, "firmware": "0.4.7", "frozen": true,
      "adds": ["lua.popup.at", "lua.popup.clear", "lua.popup.done", "lua.ctx.popup", "lua.popup.live"],
+     "deprecates": [], "removes": []},
+    {"level": 10, "firmware": "0.4.8", "frozen": false,
+     "adds": ["manifest.sounds", "package.sounds", "lua.sound.play-own"],
      "deprecates": [], "removes": []}
   ]
 }

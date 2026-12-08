@@ -22,9 +22,9 @@ def _plain(value):
     if isinstance(value,dict):return all(_plain(k) and _plain(v) for k,v in value.items())
     return True
 
-ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon')
+ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds')
 STATUS_ICONS = ('football', 'basketball', 'soccer')
-LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7'}
+LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8'}
 CAPS = ('speaker', 'card', 'buttons', 'wheel', 'light-sensor', 'gaming')
 SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many')
 CONTROL_ORDER = ('key', 'type', 'label', 'arg', 'min', 'max', 'chars', 'add')
@@ -36,6 +36,11 @@ KEY = re.compile('[a-z][a-z0-9_]{0,15}\\Z')
 TOKEN = re.compile('\\{(settings|secrets|place)\\.([a-z][a-z0-9_]{0,15})\\}')
 VERSION = re.compile('\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?\\Z')
 CAP = 352 * 1024
+SOUND = re.compile('[a-z0-9-]{1,32}\\Z')
+SOUNDS_MAX = 8
+SOUND_CAP = 64 * 1024
+SOUNDS_CAP = 128 * 1024
+SOUNDS_WORDS = 'sounds is a list of up to 8 names, each a-z, 0-9, and -'
 
 def text(value, maximum):
     return isinstance(value, str) and bool(value.strip()) and (len(value) <= maximum) and package._plain(value)
@@ -204,7 +209,74 @@ def check(man):
     if 'statusIcon' in man:
         refuse(man['statusIcon'] not in STATUS_ICONS, 'statusIcon is football, basketball, or soccer')
         refuse(floor < (0, 4, 5), 'A status bar icon needs api 8 or minFirmware 0.4.5 or later')
+    if 'sounds' in man:
+        names = man['sounds']
+        refuse(not isinstance(names, list) or not 1 <= len(names) <= SOUNDS_MAX or len(set(map(str, names))) != len(names) or any((not isinstance(n, str) or not SOUND.fullmatch(n) for n in names)), SOUNDS_WORDS)
+        refuse(floor < (0, 4, 8), 'Own sounds need api 10 or minFirmware 0.4.8 or later')
     return man
+
+def check_wav(name, body):
+    """the board's limits for one sound + its length in ms"""
+
+    def bad(why):
+        raise package.Refused('%s %s' % (name, why))
+    if len(body) > SOUND_CAP:
+        bad('is over 64 KB')
+    if len(body) < 12 or body[:4] != b'RIFF' or body[8:12] != b'WAVE':
+        bad('is not a WAV file')
+    fmt, data, fact, at = (None, None, 0, 12)
+    while at + 8 <= len(body):
+        kind, size = (body[at:at + 4], struct.unpack_from('<I', body, at + 4)[0])
+        if size > len(body) - at - 8:
+            bad('is cut short')
+        chunk = body[at + 8:at + 8 + size]
+        if kind == b'fmt ' and size >= 16:
+            fmt = chunk
+        elif kind == b'fact' and size >= 4:
+            fact = struct.unpack_from('<I', chunk)[0]
+        elif kind == b'data':
+            data = chunk
+        at += 8 + size + (size & 1)
+    if fmt is None or data is None:
+        bad('is not a WAV file')
+    codec, channels, rate, _, align, bits = struct.unpack_from('<HHIIHH', fmt)
+    if channels != 1:
+        bad('is not mono')
+    if not 16000 <= rate <= 32000:
+        bad('is not 16 to 32 kHz')
+    if codec == 1 and bits == 16:
+        samples = len(data) // 2
+    elif codec == 17 and bits == 4 and (len(fmt) >= 20):
+        per = struct.unpack_from('<H', fmt, 18)[0]
+        if align < 5 or per != (align - 4) * 2 + 1 or per > 1017:
+            bad('is not IMA ADPCM as the board reads it')
+        most = len(data) // align * per
+        samples = min(fact, most) if fact else most
+    else:
+        bad('is not PCM16 or IMA ADPCM')
+    if samples == 0 or samples * 1000 > rate * 3000:
+        bad('is over 3 seconds')
+    return samples * 1000 // rate
+
+def sounds(folder, man):
+    """data/sounds/<name>.wav for each name sounds lists, none left unnamed + the board's limits"""
+    named = man.get('sounds', [])
+    data = folder / 'data'
+    refuse(data.is_dir() and any((p.name != 'sounds' for p in data.iterdir() if not p.name.startswith('.'))), 'data/ holds sounds/ alone')
+    shelf = data / 'sounds'
+    found = sorted((p.name for p in shelf.iterdir() if not p.name.startswith('.'))) if shelf.is_dir() else []
+    refuse(any((name[:-4] not in named or not name.endswith('.wav') for name in found)), 'A sound sounds does not name')
+    entries, total = ([], 0)
+    for name in sorted(named):
+        path = 'data/sounds/%s.wav' % name
+        refuse(name + '.wav' not in found, '%s is missing' % path)
+        refuse((folder / path).is_symlink() or shelf.is_symlink() or data.is_symlink(), '%s is a link' % path)
+        body = (folder / path).read_bytes()
+        check_wav(path, body)
+        total += len(body)
+        entries.append((path, body))
+    refuse(total > SOUNDS_CAP, 'The sounds are over 128 KB')
+    return tuple(entries)
 
 def canonical(man):
     result = {key: man[key] for key in ORDER if key in man}
