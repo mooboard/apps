@@ -1,4 +1,4 @@
-"""Nudges 1.1 and 1.2 (0.4.7): one app for water and for sitting and standing. The store's rules and the LED icon need
+"""Nudges 1.1, 1.2, and 1.3 (0.4.7): one app for water and for sitting and standing. The store's rules and the LED icon need
 nothing but Pillow, and the app runs in the board's own Lua host (the dev kit's native runtime) + set DEVKIT and
 STORE_APPS_HOST or those tests skip, as test_v044_apps.py does."""
 import json
@@ -20,6 +20,9 @@ NUDGES = ROOT / "Lifestyle/Nudges"
 need = unittest.skipUnless(HAVE, "needs the dev kit's native runtime")
 # stands in for the board's speaker
 HEARD = 'sound = {play = function(name) state.heard = (state.heard or "") .. name .. " " end}\n'
+# 1.3: the new sound, then the one older firmware plays instead, in one frame
+WATER = ["drip", "bonus"]
+STAND = ["bell", "phase"]
 
 
 def manifest():
@@ -74,11 +77,11 @@ class NudgesPopUp(unittest.TestCase):
         a = start({"show": "Water"})
         for ms in range(10000, 16000, 100):
             frame(a, 61, ms=ms)
-        self.assertEqual(heard(a), ["bonus"])
+        self.assertEqual(heard(a), WATER)
         b = start({"show": "Stand"})
         for ms in range(10000, 16000, 100):
             frame(b, 46, ms=ms)
-        self.assertEqual(heard(b), ["phase"])
+        self.assertEqual(heard(b), STAND)
 
     def test_nothing_sounds_before_a_nudge_or_in_quiet_hours(self):
         a = start()
@@ -90,10 +93,10 @@ class NudgesPopUp(unittest.TestCase):
         a = start({"water": "30 min", "stand": "30 min"})
         frame(a, 31, ms=10000)
         self.assertEqual(left(a), ("now", "now"))
-        self.assertEqual(heard(a), ["bonus"])
+        self.assertEqual(heard(a), WATER)
         frame(a, 31, ms=15100)
         self.assertEqual(left(a), ("30 min", "now"))
-        self.assertEqual(heard(a), ["bonus", "phase"])
+        self.assertEqual(heard(a), WATER + STAND)
         frame(a, 31, ms=20200)
         self.assertEqual(left(a), ("30 min", "30 min"))
 
@@ -123,7 +126,7 @@ class NudgesPopUp(unittest.TestCase):
         self.assertEqual(heard(a), [])
         b = start({"show": "Stand"})
         frame(b, 200, ms=10000)
-        self.assertEqual((left(b)[0], heard(b)), ("off", ["phase"]))
+        self.assertEqual((left(b)[0], heard(b)), ("off", STAND))
 
     def test_nothing_touches_the_edges(self):
         a = start({"water": "30 min", "stand": "30 min"})
@@ -132,6 +135,35 @@ class NudgesPopUp(unittest.TestCase):
             edge = [(x, y) for y in range(32) for x in range(128)
                     if (x in (0, 127) or y in (0, 31)) and host.at(rgb, x, y) != (0, 0, 0)]
             self.assertEqual(edge, [], (minutes, ms))
+
+
+@need
+class NudgesSounds(unittest.TestCase):
+    """1.3: water drips and stand rings a bell + each asked beside bonus or phase in its first frame, so firmware that
+    knows drip and bell plays them and older firmware plays the old sound"""
+
+    def first_heard(self, show, minutes):
+        a = start({"show": show})
+        for ms in range(10000, 11000, 100):
+            frame(a, minutes, ms=ms)
+            if heard(a):
+                return heard(a)
+        return []
+
+    def test_water_asks_drip_then_bonus_in_one_frame(self):
+        self.assertEqual(self.first_heard("Water", 61), ["drip", "bonus"])
+
+    def test_stand_asks_bell_then_phase_in_one_frame(self):
+        self.assertEqual(self.first_heard("Stand", 46), ["bell", "phase"])
+
+    def test_no_sound_table_is_no_error(self):
+        a = host.App.__new__(host.App)
+        a.rt = host.Runtime(b"sound = nil\n" + (NUDGES / "app.lua").read_bytes(),
+                            {s["key"]: s["default"] for s in manifest()["settings"]}, None)
+        frame(a, 0)
+        for ms in range(10000, 11000, 100):
+            frame(a, 61, ms=ms)
+        self.assertEqual(left(a)[0], "now")
 
 
 @need
@@ -146,7 +178,7 @@ class NudgesButtons(unittest.TestCase):
         self.assertNotIn("now", left(a))
         frame(a, 42, ms=30000)
         self.assertEqual(left(a)[0], "now")
-        self.assertEqual(heard(a), ["bonus", "bonus"])
+        self.assertEqual(heard(a), WATER + WATER)
 
     def test_i_drank_ends_the_water_nudge_and_starts_its_timer_over(self):
         a = start({"show": "Water"})
@@ -231,9 +263,9 @@ class NudgesStoreRules(unittest.TestCase):
         import build
         self.build = build
 
-    def test_the_store_builds_it_at_one_point_two(self):
+    def test_the_store_builds_it_at_one_point_three(self):
         row, icon, body, boards, kind, extra = self.build.load_app(ROOT, "Lifestyle", "Nudges")
-        self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", "1.2.0"))
+        self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", "1.3.0"))
         self.assertEqual(manifest()["minFirmware"], "0.4.1")   # older boards keep it
         self.assertEqual(manifest()["sources"], [])
 
@@ -264,9 +296,32 @@ class NudgesStoreRules(unittest.TestCase):
         keys = re.findall(r'input\.control == "([a-z_]+)"', lua)
         self.assertEqual(sorted(keys), ["drank", "moved", "snooze"])
 
-    def test_history_is_one_point_two_then_one_point_one_then_one_point_oh(self):
+    def test_history_is_one_point_three_down_to_one_point_oh(self):
         rows = json.loads((NUDGES / "listing/history.json").read_text(encoding="utf-8"))
-        self.assertEqual([r["version"] for r in rows], ["1.2", "1.1", "1.0"])
+        self.assertEqual([r["version"] for r in rows], ["1.3", "1.2", "1.1", "1.0"])
+
+    def test_public_text_promises_no_sound_or_pop_up_a_board_lacks(self):
+        rows = json.loads((NUDGES / "listing/history.json").read_text(encoding="utf-8"))
+        readme = (NUDGES / "README.md").read_text(encoding="utf-8")
+        for text in [manifest()["description"], readme] + [r["notes"] for r in rows]:
+            self.assertNotRegex(text.lower(), r"\bdrips?\b|\bbells?\b|;")
+            if "sound" in text:
+                self.assertIn("supported", text)
+            if "pop" in text:
+                self.assertIn("0.4.7 or later", text)
+        self.assertIn("while Nudges is showing", readme)
+
+    def test_every_pop_up_call_is_guarded_and_no_api_level_is_asked(self):
+        self.assertNotIn("api", manifest())
+        a = host.App.__new__(host.App) if HAVE else None
+        if a is None:
+            self.skipTest("needs the dev kit's native runtime")
+        a.rt = host.Runtime(b"popup = nil\n" + HEARD.encode() + (NUDGES / "app.lua").read_bytes(),
+                            {s["key"]: s["default"] for s in manifest()["settings"]}, None)
+        frame(a, 0)
+        for ms in range(10000, 11000, 100):
+            frame(a, 61, ms=ms)
+        self.assertEqual(left(a)[0], "now")
 
     def test_public_text_has_no_em_dash_capital_mooboard_or_colon_in_a_sentence(self):
         for name in ("mooboard.json", "README.md", "listing/history.json"):
@@ -291,7 +346,7 @@ class NudgesStoreRules(unittest.TestCase):
 
     def test_the_committed_listings_are_the_folders_own(self):
         listed = json.loads((ROOT / "listings.json").read_text(encoding="utf-8"))["apps"]["nudges"]
-        self.assertEqual(listed["history"][0]["version"], "1.2")
+        self.assertEqual(listed["history"][0]["version"], "1.3")
 
 
 class NudgesLedIcon(unittest.TestCase):
@@ -407,7 +462,7 @@ class NudgesPopsUp(unittest.TestCase):
         a = start({"show": "Water"})
         asked(a)
         raised(a, 60, ms=10000)
-        self.assertEqual(heard(a), ["bonus"])
+        self.assertEqual(heard(a), WATER)
         self.assertFalse(a.rt.popup_done())
         for ms in range(10100, 15000, 100):
             raised(a, 60, ms=ms)
@@ -430,7 +485,7 @@ class NudgesPopsUp(unittest.TestCase):
         frame(a, 0)
         frame(a, 61, ms=10000)
         self.assertEqual(left(a)[0], "now")
-        self.assertEqual(heard(a), ["bonus"])
+        self.assertEqual(heard(a), WATER)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,8 @@ local STAND = {["20 min"] = 20, ["30 min"] = 30, ["45 min"] = 45, ["1 hour"] = 6
 local QUIET = {["9 pm to 7 am"] = {21, 7}, ["10 pm to 7 am"] = {22, 7}, ["11 pm to 8 am"] = {23, 8}}
 local SNOOZE = 10 * 60
 local MOMENT_MS = 5000
+-- older boards play the second
+local SOUNDS = {water = {"drip", "bonus"}, stand = {"bell", "phase"}}
 local LOOKS = {
   Calm = {water = "#2f8fd8", drop = "#5aa6dc", edge = "#6e8793", body = "#d9a441", skin = "#d8cbb8",
           floor = "#2a3944", label = "#5f7682", text = "#9fb4c0"},
@@ -210,7 +212,9 @@ return {
       local kind = due()
       if kind then
         moment = {kind = kind, at = ctx.monoMs}
-        if sound then sound.play(kind == "water" and "bonus" or "phase") end
+        if sound then
+          for _, name in ipairs(SOUNDS[kind]) do sound.play(name) end
+        end
       end
     end
     if not moment then
