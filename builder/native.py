@@ -1,0 +1,653 @@
+#!/usr/bin/env python3
+"""Native apps u1228: an app whose code is a signed package the board runs from PSRAM (firmware docs/native-packages.md).
+
+An app folder is native when its mooboard.json is format 4 with "runtime": "native1". It holds:
+  mooboard.json   format, id, name, version, by, description, category, runtime, arch, minFirmware, boards
+                  (sdk and code may be left out: the builder writes them from app.mbnp, and checks them if given)
+  icon.png        32x32, as every app
+  app.mbnp        the signed package (the firmware's tools/native_pkg.py), or none when native.json names a source
+  native.json     {"source": "native-apps/<id>", "firmware": "<sha it was built from>", "sha256": "<app.mbnp's>"}
+  data/, listing/, README.md, LICENSE as any app
+
+The package goes out as mooboard.json, icon.png, app.mbnp, then data/ by name, and its index2.json row carries
+"uses" and "runtime" "native1". The legacy index.json never lists it. The code is signed by the store's native key
+(the firmware's pw_native/NativeKey.h), checked here as the board checks it; the catalog key signs the index as
+always. native-floor.bin at the repo's top, a signed floor list (native_pkg.py floor), goes in both indexes as
+"nativeFloor".
+
+  python3 builder/native.py pack "Lifestyle/Sports screens" --firmware FIRMWARE_REPO --key NATIVE_KEY_PEM
+      builds the source native.json names in the firmware repo, signs it, writes app.mbnp and native.json
+  python3 builder/native.py boardcheck dist [--firmware FIRMWARE_REPO]
+      checks every native row in dist/index2.json and its package as a board's store install does
+
+Python 3 standard library and the openssl command only.
+"""
+import argparse
+import base64
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+MAGIC = b"MBNP"
+FORMAT = 1
+HEADER = 48
+SIGNATURE = 64
+# the newest sdk a firmware runs (pw_native Sdk.h) + a package above it waits for a newer firmware
+SDK_MAJOR = 1
+SDK_MINOR = 1
+# pw_native Package.h Limits and the relocation word's bits
+TEXT_MAX, DATA_MAX, BSS_MAX, RELOC_MAX = 256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 65536
+OFFSET_MASK, SITE_DATA, TARGET_DATA = 0x0FFFFFFF, 1 << 28, 1 << 29
+CODE_CAP = 2 * 1024 * 1024   # pw_apps Manifest.h kNativeCodeCap
+STACK_CALL = 512   # Package.h kStackCallBytes
+# the chip each board runs (Package.h nativeArch) + native packages are built for the s3 alone today
+ARCHES = {"esp32s3": "s3"}
+NATIVE_FIRMWARE = "0.5.0-alpha.1"   # the first firmware with the loader and manifest format 4
+RUNTIME = "native1"
+# mooboard.json format 4 in the board's key order (Manifest.cpp kFormat4) + what this builder writes of it
+ORDER = ("format", "id", "name", "version", "by", "description", "category", "runtime", "sdk", "arch", "code",
+         "minFirmware", "api", "requires", "boards", "cores", "settings", "controls", "lights", "statusIcon")
+KEYS = ("format", "id", "name", "version", "by", "description", "category", "runtime", "sdk", "arch", "code",
+        "minFirmware", "boards")
+NEEDED = ("format", "id", "name", "version", "by", "description", "category", "runtime", "arch", "minFirmware",
+          "boards")
+FILES = ("mooboard.json", "icon.png", "app.mbnp", "native.json", "data", "listing", "README.md", "LICENSE")
+CODE = "app.mbnp"
+RECORD = "native.json"
+FLOOR_FILE = "native-floor.bin"
+FLOOR_MAGIC = b"MBNF"
+FLOOR_ROWS_MAX = 64
+FLOOR_NONE = 0xFFFFFFFF
+SDK = re.compile(r"(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})")
+SHA = re.compile(r"[0-9a-f]{64}")
+GIT_SHA = re.compile(r"[0-9a-f]{40}")
+P256_SPKI_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
+# the public half of the store's native key, X || Y (firmware pw_native/NativeKey.h, fingerprint 401b874d) + the
+# private half is the owner's and never in this repo
+STORE_KEY = bytes.fromhex(
+    "41d99f177e7e04b28ba372ae21767e2ca1a9d93dd369c7c5cb15ac54d6b1e7b2"
+    "3cafc03b4d4d349e5af3128f5694e3be8f9ee45205742f68365fb4d4158a6df1")
+STORE_KEY_FINGERPRINT = "401b874d559f2caa759e54d71a2ef842c2f94133414007d8b4a1e05d86ff4124"
+
+
+class Refused(Exception):
+    """a reason to stop said in one line (build.py puts its own in its place)"""
+
+
+class Options:
+    """what a build knows of native apps: the keys it trusts, openssl, and for a source build the firmware repo and
+    the native key"""
+
+    def __init__(self, trust=None, openssl="openssl", firmware=None, key=None):
+        self.trust = list(trust) if trust is not None else [STORE_KEY]
+        self.openssl = openssl
+        self.firmware = firmware
+        self.key = key
+
+
+# ---- the code -------------------------------------------------------------------------------------------------------
+
+def app_tag(app_id):
+    """the header's name for an app: the first 4 bytes of sha256 of its id, little end (Package.cpp appTag)"""
+    return struct.unpack("<I", hashlib.sha256(app_id.encode()).digest()[:4])[0]
+
+
+def pack_version(text):
+    """a.b.c as the header carries it, or None past the board's ranges (Package.cpp packVersion)"""
+    parts = text.split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        return None
+    a, b, c = (int(p) for p in parts)
+    if a > 255 or b > 255 or c > 65535:
+        return None
+    return a << 24 | b << 16 | c
+
+
+def parse(blob):
+    """a package's header as the board's pw_native parse reads it + Refused with the board's refusal name"""
+    if len(blob) < HEADER + SIGNATURE:
+        raise Refused("short")
+    if blob[:4] != MAGIC:
+        raise Refused("magic")
+    fmt, head, major, minor, text, data, bss, relocs, entry, tag, version, stack = struct.unpack_from(
+        "<HHHHIIIIIIII", blob, 4)
+    if fmt != FORMAT or head != HEADER or any(blob[44:HEADER]):
+        raise Refused("format")
+    if (text == 0 or text > TEXT_MAX or data > DATA_MAX or bss > BSS_MAX or relocs > RELOC_MAX
+            or (text | data | bss) % 4):
+        raise Refused("sizes")
+    if HEADER + text + data + 4 * relocs + SIGNATURE != len(blob):
+        raise Refused("sizes")
+    if entry % 4 or entry >= text:
+        raise Refused("entry")
+    at_text, at_data, at_relocs = HEADER, HEADER + text, HEADER + text + data
+    for i in range(relocs):
+        r, = struct.unpack_from("<I", blob, at_relocs + 4 * i)
+        if r & 0xC0000000:
+            raise Refused("reloc")
+        site, in_data = r & OFFSET_MASK, bool(r & SITE_DATA)
+        if site % 4 or site + 4 > (data if in_data else text):
+            raise Refused("reloc")
+        word, = struct.unpack_from("<I", blob, (at_data if in_data else at_text) + site)
+        if word > ((data + bss) if r & TARGET_DATA else text):
+            raise Refused("reloc")
+    return {"sdkMajor": major, "sdkMinor": minor, "text": text, "data": data, "bss": bss, "relocs": relocs,
+            "entry": entry, "tag": tag, "version": version, "stack": stack}
+
+
+def _der_int(value):
+    raw = value.lstrip(b"\x00") or b"\x00"
+    if raw[0] & 0x80:
+        raw = b"\x00" + raw
+    return b"\x02" + bytes([len(raw)]) + raw
+
+
+def raw_to_der(sig):
+    """r || s as openssl's DER ECDSA-Sig-Value"""
+    body = _der_int(sig[:32]) + _der_int(sig[32:])
+    return b"\x30" + bytes([len(body)]) + body
+
+
+def der_to_raw(der):
+    """openssl's DER ECDSA-Sig-Value as r || s, 32 bytes each"""
+    if len(der) < 8 or der[0] != 0x30 or der[1] != len(der) - 2:
+        raise Refused("openssl made no ECDSA signature")
+    out, at = b"", 2
+    for _ in range(2):
+        if der[at] != 0x02:
+            raise Refused("openssl made no ECDSA signature")
+        n = der[at + 1]
+        value = der[at + 2:at + 2 + n].lstrip(b"\x00")
+        if len(value) > 32:
+            raise Refused("openssl made no P-256 signature")
+        out += value.rjust(32, b"\x00")
+        at += 2 + n
+    return out
+
+
+def _openssl(openssl, args, data=None):
+    result = subprocess.run([openssl] + list(args), input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return result.returncode, result.stdout
+
+
+def fingerprint(xy):
+    return hashlib.sha256(P256_SPKI_PREFIX + xy).hexdigest()
+
+
+def verify(body, sig, xy, openssl="openssl"):
+    """the board's verifySignedBytes: a P-256 signature (r || s) over sha256(body) by the key X || Y"""
+    if len(sig) != 64 or not any(sig[:32]) or not any(sig[32:]):
+        return False
+    pem = (b"-----BEGIN PUBLIC KEY-----\n" + base64.encodebytes(P256_SPKI_PREFIX + xy)
+           + b"-----END PUBLIC KEY-----\n")
+    scratch = tempfile.mkdtemp()
+    try:
+        public, signature = os.path.join(scratch, "public.pem"), os.path.join(scratch, "code.der")
+        with open(public, "wb") as f:
+            f.write(pem)
+        with open(signature, "wb") as f:
+            f.write(raw_to_der(sig))
+        code, _ = _openssl(openssl, ["dgst", "-sha256", "-verify", public, "-signature", signature], body)
+    finally:
+        shutil.rmtree(scratch)
+    return code == 0
+
+
+def public_key(key, openssl="openssl"):
+    """X || Y of a P-256 private key in PEM + the private half is never read into Python"""
+    code, spki = _openssl(openssl, ["ec", "-in", key, "-pubout", "-outform", "DER"])
+    if code or not spki.startswith(P256_SPKI_PREFIX) or len(spki) != len(P256_SPKI_PREFIX) + 64:
+        raise Refused("%s is not an ECDSA P-256 key" % key)
+    return spki[len(P256_SPKI_PREFIX):]
+
+
+def sign(body, key, openssl="openssl"):
+    """body and its P-256 signature (r || s) by the PEM key at `key`, as native_pkg.py signs + checked before kept"""
+    code, der = _openssl(openssl, ["dgst", "-sha256", "-sign", key], body)
+    if code:
+        raise Refused("openssl could not sign with %s" % key)
+    sig = der_to_raw(der)
+    if not verify(body, sig, public_key(key, openssl), openssl):
+        raise Refused("openssl could not verify the signature it just made")
+    return body + sig
+
+
+def check_code(blob, man, where, options):
+    """app.mbnp as a board's store install checks it: whole, an sdk a firmware runs, the manifest's app and version
+    under its signature, a stack bound, and signed by a key the build trusts"""
+    if len(blob) > CODE_CAP:
+        raise Refused("%s/%s is %d bytes, over the %d a board takes" % (where, CODE, len(blob), CODE_CAP))
+    try:
+        info = parse(blob)
+    except Refused as refused:
+        raise Refused("%s/%s is not a native package (%s)" % (where, CODE, refused))
+    if info["sdkMajor"] != SDK_MAJOR or info["sdkMinor"] > SDK_MINOR:
+        raise Refused("%s/%s needs sdk %d.%d; boards run %d.0 to %d.%d" % (
+            where, CODE, info["sdkMajor"], info["sdkMinor"], SDK_MAJOR, SDK_MAJOR, SDK_MINOR))
+    if info["tag"] != app_tag(man["id"]) or info["version"] != pack_version(man["version"]):
+        raise Refused("%s/%s is another app's or version's, not %s %s" % (where, CODE, man["id"], man["version"]))
+    if info["stack"] == 0:
+        raise Refused("%s/%s has no stack bound; boards refuse it" % (where, CODE))
+    body, sig = blob[:-SIGNATURE], blob[-SIGNATURE:]
+    if not any(verify(body, sig, xy, options.openssl) for xy in options.trust):
+        raise Refused("%s/%s is not signed by the store's native key (%s)" % (
+            where, CODE, ", ".join(fingerprint(xy)[:8] for xy in options.trust)))
+    return info
+
+
+# ---- the manifest ---------------------------------------------------------------------------------------------------
+
+def manifest_bytes(man):
+    """mooboard.json as the board's writer lays out format 4: its key order, indent 2, one newline at the end"""
+    return (json.dumps({key: man[key] for key in ORDER if key in man}, ensure_ascii=False, indent=2)
+            + "\n").encode()
+
+
+def check_manifest(body, category, folder, build):
+    """format 4's fields as this builder writes them + build.py's rules for the shared ones"""
+    where = "%s/%s/mooboard.json" % (category, folder)
+    if len(body) > build.MANIFEST_CAP:
+        raise build.Refused("%s is over 8 KB" % where)
+    try:
+        man = json.loads(body.decode("utf-8"), object_pairs_hook=build._unique)
+    except ValueError:
+        raise build.Refused("%s is not valid JSON (or repeats a key)" % where)
+    if not isinstance(man, dict):
+        raise build.Refused("%s is not a JSON object" % where)
+    for key in man:
+        if key not in KEYS:
+            raise build.Refused("%s: %s is not a key a native app takes yet (%s)" % (where, key, ", ".join(KEYS)))
+    for key in NEEDED:
+        if key not in man:
+            raise build.Refused("%s needs %s" % (where, key))
+    if type(man["format"]) is not int or man["format"] != 4 or man["runtime"] != RUNTIME:
+        raise build.Refused('%s: a native app is format 4 with runtime "%s"' % (where, RUNTIME))
+    if not isinstance(man["id"], str) or not build.ID.fullmatch(man["id"]):
+        raise build.Refused("%s: id must be 1 to 32 of a-z, 0-9 and -" % where)
+    if not build._label(man["name"], build.NAME_MAX) or man["name"] != folder:
+        raise build.Refused("%s: name must be the folder's name, %s, %d characters at most" % (
+            where, folder, build.NAME_MAX))
+    if (not isinstance(man["version"], str) or not build.SEMVER.fullmatch(man["version"])
+            or pack_version(man["version"]) is None):
+        raise build.Refused("%s: version must be X.Y.Z with X and Y 255 and Z 65535 at most" % where)
+    if not isinstance(man["by"], str) or not build.BY.fullmatch(man["by"]):
+        raise build.Refused("%s: by must be a GitHub-style name" % where)
+    if not build._text(man["description"], build.DESCRIPTION_MAX):
+        raise build.Refused("%s: description must be 1 to %d characters on one line" % (
+            where, build.DESCRIPTION_MAX))
+    if man["category"] != category:
+        raise build.Refused("%s: category must be %s, its folder" % (where, category))
+    if man["arch"] not in ARCHES:
+        raise build.Refused("%s: arch must be %s, the chips native packages are built for" % (
+            where, ", ".join(ARCHES)))
+    if man["boards"] != [ARCHES[man["arch"]]]:
+        raise build.Refused('%s: an %s package runs on boards ["%s"] alone' % (where, man["arch"],
+                                                                               ARCHES[man["arch"]]))
+    least = man["minFirmware"]
+    if not isinstance(least, str) or not build.FIRMWARE.fullmatch(least) \
+            or build.firmware_floor(least) < build.firmware_floor(NATIVE_FIRMWARE):
+        raise build.Refused("%s: a native app needs minFirmware %s or later" % (where, NATIVE_FIRMWARE))
+    if "sdk" in man and (not isinstance(man["sdk"], str) or not SDK.fullmatch(man["sdk"])):
+        raise build.Refused("%s: sdk must be major.minor" % where)
+    if "code" in man:
+        code = man["code"]
+        if (not isinstance(code, dict) or list(code) != ["bytes", "sha256"] or not build._int(code["bytes"], 1, CODE_CAP)
+                or not isinstance(code["sha256"], str) or not SHA.fullmatch(code["sha256"])):
+            raise build.Refused("%s: code must be {\"bytes\": n, \"sha256\": hex} of app.mbnp" % where)
+    return man
+
+
+# ---- the source -----------------------------------------------------------------------------------------------------
+
+def read_record(base, where, build):
+    path = os.path.join(base, RECORD)
+    if not os.path.isfile(path):
+        return None
+    try:
+        record = json.loads(build._read(path).decode("utf-8"), object_pairs_hook=build._unique)
+    except ValueError:
+        raise build.Refused("%s/%s is not valid JSON" % (where, RECORD))
+    if (not isinstance(record, dict) or set(record) - {"source", "firmware", "sha256"}
+            or not isinstance(record.get("source"), str)
+            or not re.fullmatch(r"native-apps/[a-z0-9-]{1,32}", record["source"])
+            or ("firmware" in record and not (isinstance(record["firmware"], str)
+                                              and GIT_SHA.fullmatch(record["firmware"])))
+            or ("sha256" in record and not (isinstance(record["sha256"], str) and SHA.fullmatch(record["sha256"])))):
+        raise build.Refused('%s/%s is {"source": "native-apps/<id>", "firmware": sha, "sha256": hex}'
+                            % (where, RECORD))
+    return record
+
+
+def firmware_sha(firmware, source):
+    """the firmware repo's commit, refused when the package's sources there differ from it"""
+    def git(*args):
+        result = subprocess.run(["git", "-C", firmware] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode:
+            raise Refused("git %s in %s failed" % (args[0], firmware))
+        return result.stdout.decode().strip()
+    spec = json.loads(open(os.path.join(firmware, source, "package.json"), encoding="utf-8").read())
+    paths = [source] + list(spec["sources"]) + ["native-apps/kit", "lib/pw_native", "tools/native_pkg.py"]
+    if git("status", "--porcelain", "--", *paths):
+        raise Refused("the firmware repo has changes in the package's sources; commit them first")
+    return git("rev-parse", "HEAD"), spec
+
+
+def build_source(man, record, where, options):
+    """app.mbnp from the firmware repo's native-apps/<id>, linked by its tools/native_pkg.py and signed with
+    options.key through openssl + its package.json must be this app at this version"""
+    if not options.firmware or not options.key:
+        raise Refused("%s has no %s: build it with python3 builder/native.py pack, or give --firmware and "
+                      "--native-key" % (where, CODE))
+    sha, spec = firmware_sha(options.firmware, record["source"])
+    if spec.get("id") != man["id"] or spec.get("version") != man["version"]:
+        raise Refused("%s/package.json is %s %s, not %s %s" % (record["source"], spec.get("id"), spec.get("version"),
+                                                              man["id"], man["version"]))
+    loader = importlib.util.spec_from_file_location("firmware_native_pkg",
+                                                    os.path.join(options.firmware, "tools", "native_pkg.py"))
+    packer = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(packer)
+    packer.sign = lambda body, key: sign(body, key, options.openssl)   # openssl in place of python's cryptography
+    try:
+        blob, _stack = packer.build_folder(os.path.join(options.firmware, record["source"]), options.key)
+    except packer.Refused as refused:
+        raise Refused("%s: native_pkg.py refused, %s" % (where, refused))
+    return blob, sha
+
+
+# ---- the app --------------------------------------------------------------------------------------------------------
+
+def load(root, category, folder, build, floor=None, options=None):
+    """a native app as build.load_app returns an app: its row's fields, icon, package, boards, entry count, no words"""
+    options = options or Options()
+    where = "%s/%s" % (category, folder)
+    base = os.path.join(root, category, folder)
+    for name in build._visible(os.listdir(base)):
+        if name not in FILES:
+            raise build.Refused("%s/%s is not part of a native app (%s)" % (where, name, ", ".join(FILES)))
+    for name in ("mooboard.json", "icon.png"):
+        if not os.path.isfile(os.path.join(base, name)):
+            raise build.Refused("%s/%s is missing" % (where, name))
+    man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build)
+    man["minFirmware"] = build.raised(man["minFirmware"], floor)
+    icon = build._read(os.path.join(base, "icon.png"))
+    build.check_icon(icon, where + "/icon.png")
+    record = read_record(base, where, build)
+    try:
+        if os.path.isfile(os.path.join(base, CODE)):
+            blob = build._read(os.path.join(base, CODE))
+        elif record is not None:
+            blob, _sha = build_source(man, record, where, options)
+        else:
+            raise Refused("%s needs %s or a %s naming its source" % (where, CODE, RECORD))
+        if record is not None and "sha256" in record and hashlib.sha256(blob).hexdigest() != record["sha256"]:
+            raise Refused("%s/%s is not the package %s records (sha256)" % (where, CODE, RECORD))
+        info = check_code(blob, man, where, options)
+    except Refused as refused:
+        raise build.Refused(str(refused))
+    sdk = "%d.%d" % (info["sdkMajor"], info["sdkMinor"])
+    if man.get("sdk", sdk) != sdk:
+        raise build.Refused("%s/mooboard.json: sdk %s is not app.mbnp's %s" % (where, man["sdk"], sdk))
+    code = {"bytes": len(blob), "sha256": hashlib.sha256(blob).hexdigest()}
+    if man.get("code", code) != code:
+        raise build.Refused("%s/mooboard.json: code is not app.mbnp's bytes and sha256" % where)
+    man.update(sdk=sdk, code=code)
+    data = build.read_data(os.path.join(base, "data"), where) if os.path.isdir(os.path.join(base, "data")) else {}
+    entries = [("mooboard.json", manifest_bytes(man)), ("icon.png", icon), (CODE, blob)]
+    entries += [("data/" + path, data[path]) for path in sorted(data)]
+    if len(entries) > build.MAX_ENTRIES:
+        raise build.Refused("%s has more than %d entries" % (where, build.MAX_ENTRIES))
+    package = build.write_zip(entries)
+    build.check_size(man["id"], len(package), man["boards"])
+    row = {key: man[key] for key in ("id", "name", "category", "by", "description", "version", "minFirmware")}
+    row.update(uses=RUNTIME, boards=man["boards"], native=dict(info, sdk=sdk))
+    return row, icon, package, man["boards"], len(entries), None
+
+
+# ---- the floor list -------------------------------------------------------------------------------------------------
+
+def parse_floor(blob):
+    """(serial, [(tag, lowest)]) of a floor list as pw_native readFloor reads it, without its signature"""
+    if len(blob) < 12 + SIGNATURE or blob[:4] != FLOOR_MAGIC:
+        raise Refused("it is not a floor list")
+    fmt, rows, serial = struct.unpack_from("<HHI", blob, 4)
+    if fmt != 1 or rows > FLOOR_ROWS_MAX or len(blob) != 12 + 8 * rows + SIGNATURE:
+        raise Refused("it is not a whole format 1 floor list")
+    return serial, [struct.unpack_from("<II", blob, 12 + 8 * i) for i in range(rows)]
+
+
+def allows(rows, tag, version):
+    return not any(t == tag and (lowest == FLOOR_NONE or version < lowest) for t, lowest in rows)
+
+
+def floor_hex(root, native_rows, previous, options):
+    """native-floor.bin's hex for the indexes' nativeFloor, or None without one + signed by a key the build trusts,
+    no lower serial than the live index's (boards keep the highest), and withdrawing no version this catalog lists"""
+    path = os.path.join(root, FLOOR_FILE)
+    if not os.path.isfile(path):
+        if previous:
+            raise Refused("the live index carries a nativeFloor and this repo has no %s" % FLOOR_FILE)
+        return None
+    with open(path, "rb") as f:
+        blob = f.read()
+    try:
+        serial, rows = parse_floor(blob)
+    except Refused as refused:
+        raise Refused("%s: %s" % (FLOOR_FILE, refused))
+    if not any(verify(blob[:-SIGNATURE], blob[-SIGNATURE:], xy, options.openssl) for xy in options.trust):
+        raise Refused("%s is not signed by the store's native key" % FLOOR_FILE)
+    if previous:
+        try:
+            had, _ = parse_floor(bytes.fromhex(previous))
+        except (ValueError, Refused):
+            had = None
+        if had is not None and (serial < had or (serial == had and blob.hex() != previous)):
+            raise Refused("%s has serial %d; the live index's is %d, and boards take only a higher one"
+                          % (FLOOR_FILE, serial, had))
+    for row in native_rows:
+        if not allows(rows, app_tag(row["id"]), pack_version(row["version"])):
+            raise Refused("%s withdraws %s %s, which this catalog lists" % (FLOOR_FILE, row["id"], row["version"]))
+    return blob.hex()
+
+
+def previous_floor(path):
+    """the nativeFloor of an earlier index.json or None"""
+    try:
+        with open(path, "rb") as f:
+            value = json.loads(f.read().decode("utf-8")).get("nativeFloor")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) else None
+
+
+# ---- the board's check ----------------------------------------------------------------------------------------------
+
+class Board:
+    """what a board's store install knows: its firmware, chip, sdk, trusted native keys, and package cap"""
+
+    def __init__(self, firmware="0.5.0", board="s3", trust=None, sdk=(SDK_MAJOR, SDK_MINOR),
+                 package_cap=2 * 1024 * 1024, stack_free=12 * 1024 - 4800):
+        self.firmware, self.board, self.sdk, self.package_cap = firmware, board, sdk, package_cap
+        self.trust = list(trust) if trust is not None else [STORE_KEY]
+        self.stack_free = stack_free   # the Sports slot's (Package.h kRenderStackBytes - kSportsCallDepthBytes)
+
+
+def firmware_board(firmware, version="0.5.0"):
+    """a Board from the firmware repo's own headers: NativeKey.h, Sdk.h and Package.h, so the check follows them"""
+    def read(path):
+        with open(os.path.join(firmware, path), encoding="utf-8") as f:
+            return f.read()
+    key = read("lib/pw_native/src/pw_native/NativeKey.h")
+    words = re.search(r"kNativeKey\[64\] = \{([^}]*)\}", key)
+    trust = [bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})", words.group(1)))] if words else []
+    sdk = read("lib/pw_native/src/pw_native/Sdk.h")
+    major = int(re.search(r"#define PW_SDK_MAJOR (\d+)", sdk).group(1))
+    minor = int(re.search(r"#define PW_SDK_MINOR (\d+)", sdk).group(1))
+    pkg = read("lib/pw_native/src/pw_native/Package.h")
+    render = int(re.search(r"kRenderStackBytes = (\d+) \* 1024", pkg).group(1)) * 1024
+    depth = int(re.search(r"kSportsCallDepthBytes = (\d+)", pkg).group(1))
+    return Board(version, "s3", trust, (major, minor), stack_free=render - depth)
+
+
+def board_check(dist, board=None, openssl="openssl", order=None):
+    """every native row of dist/index2.json and its package as the board's Catalog.cpp readApp, Package.cpp
+    checkCatalogRow and checkNativePackage, and pw_native check and admit hold them + the names of the ones that pass"""
+    board = board or Board()
+    with open(os.path.join(dist, "index2.json"), "rb") as f:
+        index = json.loads(f.read().decode("utf-8"))
+    with open(os.path.join(dist, "index.json"), "rb") as f:
+        legacy = json.loads(f.read().decode("utf-8"))
+    floor_rows = []
+    if isinstance(index.get("nativeFloor"), str):
+        blob = bytes.fromhex(index["nativeFloor"])
+        if any(verify(blob[:-SIGNATURE], blob[-SIGNATURE:], xy, openssl) for xy in board.trust):
+            floor_rows = parse_floor(blob)[1]
+        if legacy.get("nativeFloor") != index["nativeFloor"]:
+            raise Refused("index.json and index2.json carry another nativeFloor")
+    passed = []
+    for row in index["apps"]:
+        if row.get("uses") != RUNTIME:
+            continue
+        where = row.get("id", "?")
+        if any(r.get("id") == row["id"] for r in legacy["apps"]):
+            raise Refused("%s: the legacy index.json lists a native app" % where)
+        if row.get("runtime") != RUNTIME:
+            raise Refused("%s: its row's runtime is not %s" % (where, RUNTIME))
+        if row.get("file") != "%s-%s.mooboard" % (row["id"], row["version"]):
+            raise Refused("%s: its file is not <id>-<version>.mooboard" % where)
+        if board.board not in row.get("boards", ["s3", "p4"]):
+            raise Refused("%s: not for this board" % where)
+        if order is not None and row.get("minFirmware") and order(board.firmware) < order(row["minFirmware"]):
+            raise Refused("%s: needs firmware %s" % (where, row["minFirmware"]))
+        with open(os.path.join(dist, row["file"]), "rb") as f:
+            pkg = f.read()
+        if len(pkg) != row["size"] or hashlib.sha256(pkg).hexdigest() != row["sha256"]:
+            raise Refused("%s: the package is not its row's size and sha256" % where)
+        if row["size"] > board.package_cap:
+            raise Refused("%s: too big" % where)
+        with zipfile.ZipFile(io.BytesIO(pkg)) as z:
+            infos = z.infolist()
+            names = [i.filename for i in infos]
+            if any(i.compress_type != zipfile.ZIP_STORED for i in infos):
+                raise Refused("%s: an entry is not stored" % where)
+            body = {name: z.read(name) for name in names}
+        if names[:3] != ["mooboard.json", "icon.png", CODE]:
+            raise Refused("%s: a native package is mooboard.json, icon.png, app.mbnp, then data/" % where)
+        data = names[3:]
+        if any(not n.startswith("data/") for n in data) or data != sorted(data) or len(set(data)) != len(data):
+            raise Refused("%s: an entry after app.mbnp is not data by name" % where)
+        text = body["mooboard.json"]
+        man = json.loads(text.decode("utf-8"))
+        if list(man) != [k for k in ORDER if k in man] or manifest_bytes(man) != text:
+            raise Refused("%s: the manifest is not laid out as the writer lays it out" % where)
+        if man.get("format") != 4 or man.get("runtime") != RUNTIME:
+            raise Refused("%s: not format 4 native1" % where)
+        sdk = SDK.fullmatch(str(man.get("sdk", "")))
+        if not sdk:
+            raise Refused("%s: sdk is not major.minor" % where)
+        major, minor = int(sdk.group(1)), int(sdk.group(2))
+        if (major, minor) > board.sdk or major != board.sdk[0]:
+            raise Refused("%s: sdk %d.%d is not one this firmware runs" % (where, major, minor))
+        if man.get("arch") != {"s3": "esp32s3", "p4": "esp32p4"}[board.board]:
+            raise Refused("%s: arch %s is not this board's" % (where, man.get("arch")))
+        code = man.get("code")
+        if not isinstance(code, dict) or list(code) != ["bytes", "sha256"] or not SHA.fullmatch(str(code["sha256"])) \
+                or not 1 <= code["bytes"] <= CODE_CAP:
+            raise Refused("%s: code is not the bytes and sha256 of app.mbnp" % where)
+        for key in ("id", "name", "version", "by", "description", "category", "minFirmware"):
+            if man.get(key) != row.get(key):
+                raise Refused("%s: the manifest's %s is not the index row's" % (where, key))
+        if man.get("boards", ["s3", "p4"]) != row.get("boards", ["s3", "p4"]):
+            raise Refused("%s: the manifest's boards are not the index row's" % where)
+        icon = body["icon.png"]
+        if len(icon) > 8 * 1024 or icon[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", icon[16:24]) != (32, 32):
+            raise Refused("%s: the icon is not a 32x32 png of 8 kb at most" % where)
+        blob = body[CODE]
+        if len(blob) != code["bytes"] or hashlib.sha256(blob).hexdigest() != code["sha256"]:
+            raise Refused("%s: app.mbnp is not the manifest's" % where)
+        info = parse(blob)
+        if info["sdkMajor"] != board.sdk[0] or info["sdkMinor"] > board.sdk[1]:
+            raise Refused("%s: sdk" % where)
+        if not any(verify(blob[:-SIGNATURE], blob[-SIGNATURE:], xy, openssl) for xy in board.trust):
+            raise Refused("%s: signature" % where)
+        if (info["sdkMajor"], info["sdkMinor"]) != (major, minor):
+            raise Refused("%s: app.mbnp is not the manifest's sdk" % where)
+        if info["tag"] != app_tag(row["id"]) or info["version"] != pack_version(row["version"]) or not info["version"]:
+            raise Refused("%s: app.mbnp is another app's or version's" % where)
+        if not allows(floor_rows, info["tag"], info["version"]):
+            raise Refused("%s: this version was withdrawn" % where)
+        if row["id"] == "sports-screens" and (info["stack"] == 0 or info["stack"] + STACK_CALL > board.stack_free):
+            raise Refused("%s: stack %d plus %d is over the Sports slot's %d" % (where, info["stack"], STACK_CALL,
+                                                                                board.stack_free))
+        passed.append("%s %s (sdk %s, %d B code, stack %d)" % (row["id"], row["version"], man["sdk"], len(blob),
+                                                               info["stack"]))
+    return passed
+
+
+# ---- the command ----------------------------------------------------------------------------------------------------
+
+def pack(app, firmware, key, openssl="openssl"):
+    """app.mbnp and native.json for an app folder from its source in the firmware repo"""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build
+    base = os.path.join(root, app)
+    category, folder = os.path.normpath(app).split(os.sep)[-2:]
+    where = "%s/%s" % (category, folder)
+    man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build)
+    record = read_record(base, where, build)
+    if record is None:
+        raise Refused('%s needs native.json with {"source": "native-apps/<id>"}' % where)
+    options = Options(openssl=openssl, firmware=firmware, key=key)
+    blob, sha = build_source(man, record, where, options)
+    info = check_code(blob, man, where, Options(openssl=openssl))   # the store's key and no other
+    with open(os.path.join(base, CODE), "wb") as f:
+        f.write(blob)
+    record = {"source": record["source"], "firmware": sha, "sha256": hashlib.sha256(blob).hexdigest()}
+    with open(os.path.join(base, RECORD), "w") as f:
+        f.write(json.dumps(record, indent=2) + "\n")
+    return blob, info, sha
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("pack", help="build an app's app.mbnp from the firmware repo and sign it")
+    p.add_argument("app", help="the app's folder, Category/Name")
+    p.add_argument("--firmware", required=True, help="the firmware repo at the commit to build from")
+    p.add_argument("--key", required=True, help="the store's native key (PEM), never in this repo")
+    p.add_argument("--openssl", default="openssl")
+    c = sub.add_parser("boardcheck", help="check the native rows of a built dist as a board's install does")
+    c.add_argument("dist")
+    c.add_argument("--firmware", help="the firmware repo, to read its native key, sdk, and stack from its headers")
+    c.add_argument("--version", default="0.5.0", help="the board's firmware version")
+    c.add_argument("--openssl", default="openssl")
+    args = parser.parse_args(argv)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build
+    try:
+        if args.cmd == "pack":
+            blob, info, sha = pack(args.app, args.firmware, args.key, args.openssl)
+            print("%s/%s: %d B, sdk %d.%d, text %d, data %d, bss %d, stack %d, firmware %s" % (
+                args.app, CODE, len(blob), info["sdkMajor"], info["sdkMinor"], info["text"], info["data"],
+                info["bss"], info["stack"], sha))
+        else:
+            board = firmware_board(args.firmware, args.version) if args.firmware else Board(args.version)
+            for line in board_check(args.dist, board, args.openssl, build.order):
+                print("boardcheck: %s passes" % line)
+    except (Refused, build.Refused) as refused:
+        print("refused: %s" % refused, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

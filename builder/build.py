@@ -4,6 +4,7 @@ core in Cores/ as <id>-<version>.core with cores.json and, with --key, index.sig
 
 Usage: python3 builder/build.py [--out DIR] [--key PEM] [--generated YYYY-MM-DDTHH:MM:SSZ] [--previous INDEX]
                                [--previous-cores CORES] [--openssl PATH] [--floor VERSION]
+                               [--firmware REPO --native-key PEM]
 
 Apps live in <Category>/<App>/: mooboard.json (package format 2), icon.png (32x32), README.md, LICENSE,
 data/ and, for Word Guess, words.txt (its guess list, kept beside the package as <id>-<version>.words). A package is a ZIP of stored entries with fixed headers and times, in a fixed order (mooboard.json,
@@ -19,6 +20,10 @@ in firmware 0.4.5 and is a core in Cores/ (older firmware still holds it built i
 --floor VERSION, a public release (X.Y.Z, X.Y.Z-alpha, or X.Y.Z-beta), raises every app whose minFirmware is an
 internal build (X.Y.Z-alpha.N or X.Y.Z-beta.N) below it to VERSION in its package and its rows; the manifests in git
 stay as they are and every other minimum is left alone.
+A native app (u1228, builder/native.py) is a format 4 folder with app.mbnp, the store-signed code a board runs from
+PSRAM: its package is mooboard.json, icon.png, app.mbnp, then data/, index2.json lists it with "runtime": "native1"
+and index.json never does. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
+--native-key build an app.mbnp that only its native.json names from the firmware repo.
 Python 3 standard library and the openssl command only.
 """
 import argparse
@@ -175,7 +180,7 @@ USES_FIRMWARE = {"vfdstereo": (0, 3, 2), "microracer": (0, 3, 2), "pixelpinball"
 # the first firmware with cores, the game vm, and lua u652 u653 + an app that needs one carries it
 RUNTIME_FIRMWARE = "0.4.0-alpha.3"
 USES_FIRMWARE["game"] = RUNTIME_FIRMWARE
-RUNTIMES = {"game": "game", "lua54": "lua"}   # uses to index2's runtime + the legacy index lists neither
+RUNTIMES = {"game": "game", "lua54": "lua", "native1": "native1"}   # uses to index2's runtime + the legacy index lists none
 # the first firmware with doom c3870 + its pre-release keeps it out of the legacy index
 USES_FIRMWARE["doom"] = "0.4.0-alpha.4"
 USES_FIRMWARE["christmas"] = (0, 4, 4)   # the firmware that first draws the Christmas ambiance u805
@@ -946,15 +951,18 @@ def write_zip(entries):
     return bytes(local + central + end)
 
 
-def load_app(root, category, folder, floor=None):
+def load_app(root, category, folder, floor=None, native=None):
     """the app's manifest, icon, package, boards, entry count, and words + --floor raises its minimum first, so its
-    packaged mooboard.json and its rows agree as Package.cpp holds them"""
+    packaged mooboard.json and its rows agree as Package.cpp holds them + native the build's native.Options"""
     where = "%s/%s" % (category, folder)
     base = os.path.join(root, category, folder)
     try:
         kind=json.loads(_read(os.path.join(base,"mooboard.json")))
     except (OSError,ValueError):
         kind=None
+    if isinstance(kind, dict) and kind.get("format") == 4:   # a native app u1228
+        import native as native_apps
+        return native_apps.load(root, category, folder, sys.modules[__name__], floor, native)
     if isinstance(kind,dict) and kind.get("format")==3:
         import importlib.util
         import types
@@ -1191,18 +1199,23 @@ def led_strip(root, category, folder, shown):
     return _read(os.path.join(root, category, folder, listing.FOLDER, LED_FILE))
 
 
-def index_bytes(rows, generated, events=None):
+def index_bytes(rows, generated, events=None, native_floor=None):
     index = {"format": 1, "generated": generated, "categories": list(CATEGORIES), "apps": rows}
     if events:
         index["seasonal"] = events
+    if native_floor:
+        index["nativeFloor"] = native_floor
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def index2_bytes(rows, generated, events=None):
-    """index2.json u653 + index.json's rows with cores, runtime, and the icon and the LED icon as slices of icons2.bin"""
+def index2_bytes(rows, generated, events=None, native_floor=None):
+    """index2.json u653 + index.json's rows with cores, runtime, and the icon and the LED icon as slices of icons2.bin
+    + the signed native floor list's hex u1228"""
     index = {"format": 2, "stamp": generated, "categories": list(CATEGORIES), "apps": rows}
     if events:
         index["seasonal"] = events
+    if native_floor:
+        index["nativeFloor"] = native_floor
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
@@ -1281,17 +1294,19 @@ def check_floor(floor):
 
 
 def build(root, out, generated=None, key=None, openssl="openssl", say=lambda line: None, previous=None, now=None,
-          previous_cores=None, floor=None, seam_public=False):
+          previous_cores=None, floor=None, seam_public=False, native=None, previous_floor=None):
+    import native as native_apps
+    native = native or native_apps.Options(openssl=openssl)
     check_floor(floor)
     generated = generated or default_generated()
     if not STAMP.fullmatch(generated):
         raise Refused("--generated must be YYYY-MM-DDTHH:MM:SSZ")
     check_generated(generated, previous, now)
     cores, packages = build_cores(root, previous_cores, say)
-    rows, rows2, icons2, seen, listed_apps = [], [], bytearray(), set(), {}
+    rows, rows2, icons2, seen, listed_apps, natives = [], [], bytearray(), set(), {}, []
     for category, folder in find_apps(root):
         try:
-            man, icon, package, boards, count, words = load_app(root, category, folder, floor)
+            man, icon, package, boards, count, words = load_app(root, category, folder, floor, native)
         except Skipped as skipped:
             say("skipped %s" % skipped)
             continue
@@ -1310,6 +1325,10 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         resolve_cores(man, len(package), boards, cores)
         # firmware c9264 its estimated power, memory, and storage + refused past 90% of a budget
         draw = budgets.estimate(os.path.join(root, category, folder), man, package, "%s/%s" % (category, folder))
+        if "native" in man:   # its code, data, and bss in psram while it runs
+            code = man["native"]
+            draw["ram"] = budgets.RAM_BASE_RENDERER + code["text"] + code["data"] + code["bss"]
+            natives.append(man)
         over = budgets.check(draw, len(package), boards, "%s/%s" % (category, folder), man["uses"])
         if over:
             raise Refused(over)
@@ -1356,8 +1375,15 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         raise Refused("%d apps, over the %d a board reads (pw_apps kCatalogAppsMax)" % (len(rows), APPS_MAX))
     if len(rows2) > APPS2_MAX:
         raise Refused("%d apps, over the %d index2.json holds" % (len(rows2), APPS2_MAX))
-    index, index2, listed = index_bytes(rows, generated, events), index2_bytes(rows2, generated, events), \
-        cores_bytes(cores, generated)
+    try:
+        native_floor = native_apps.floor_hex(root, natives, previous_floor, native)
+    except native_apps.Refused as refused:
+        raise Refused(str(refused))
+    if native_floor:
+        serial, floor_rows = native_apps.parse_floor(bytes.fromhex(native_floor))
+        say("%s: nativeFloor serial %d, %d rows" % (native_apps.FLOOR_FILE, serial, len(floor_rows)))
+    index, index2, listed = index_bytes(rows, generated, events, native_floor), \
+        index2_bytes(rows2, generated, events, native_floor), cores_bytes(cores, generated)
     for body, file, cap in ((index, "index.json", INDEX_CAP), (index2, "index2.json", INDEX2_CAP),
                             (listed, "cores.json", CORES_CAP)):
         if len(body) > cap:
@@ -1426,6 +1452,8 @@ def main(argv=None):
     parser.add_argument("--seam-public", action="store_true", help="a public firmware reads api and requires (0.4.5 "
                         "or later is out), so apps that name an api level may be listed")
     parser.add_argument("--listings", action="store_true", help="write listings.json at the repo's top and stop")
+    parser.add_argument("--firmware", help="the firmware repo, to build a native app.mbnp its native.json names")
+    parser.add_argument("--native-key", help="the store's native key (PEM) to sign that app.mbnp, never in this repo")
     args = parser.parse_args(argv)
     if args.listings:
         try:
@@ -1447,9 +1475,12 @@ def main(argv=None):
     if previous_cores is None and (args.previous_cores or os.path.exists(cores_path)):
         print("refused: %s is not a cores.json" % cores_path, file=sys.stderr)
         return 1
+    import native as native_apps
+    options = native_apps.Options(openssl=args.openssl, firmware=args.firmware, key=args.native_key)
     try:
         build(root, args.out, args.generated, args.key, args.openssl, say=print, previous=previous,
-              previous_cores=previous_cores, floor=args.floor, seam_public=args.seam_public)
+              previous_cores=previous_cores, floor=args.floor, seam_public=args.seam_public, native=options,
+              previous_floor=native_apps.previous_floor(floor))
     except Refused as refused:
         print("refused: %s" % refused, file=sys.stderr)
         return 1

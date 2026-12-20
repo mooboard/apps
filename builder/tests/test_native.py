@@ -1,0 +1,275 @@
+"""Native apps u1228: format 4 rows, their code checked as a board checks it, the floor list, and the Sports package"""
+import hashlib
+import io
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+BUILDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.path.dirname(BUILDER)
+sys.path.insert(0, BUILDER)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build  # noqa: E402
+import native  # noqa: E402
+from test_build import Tree, png, read  # noqa: E402
+
+FIRMWARE = os.environ.get("PW_FIRMWARE") or os.path.join(os.path.dirname(REPO), "v050-int")
+SPORTS = os.path.join(REPO, "Lifestyle", "Sports screens")
+
+
+def new_key(where):
+    path = os.path.join(where, "key.pem")
+    subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", path], check=True,
+                   stdout=subprocess.DEVNULL)
+    return path
+
+
+def code(key, app_id="native-demo", version="1.0.0", major=1, minor=1, stack=1024):
+    """a two word package whose second text word points at data, as the firmware's test_native_store makes one"""
+    text = struct.pack("<II", 0x11111111, 0)
+    data = struct.pack("<I", 0x22222222)
+    head = native.MAGIC + struct.pack("<HHHHIIIIIIII", 1, 48, major, minor, len(text), len(data), 0, 1, 0,
+                                      native.app_tag(app_id), native.pack_version(version), stack) + bytes(4)
+    return native.sign(head + text + data + struct.pack("<I", 4 | native.TARGET_DATA), key)
+
+
+def floor_list(key, serial, rows):
+    body = native.FLOOR_MAGIC + struct.pack("<HHI", 1, len(rows), serial)
+    for app_id, lowest in rows:
+        body += struct.pack("<II", native.app_tag(app_id),
+                            native.FLOOR_NONE if lowest is None else native.pack_version(lowest))
+    return native.sign(body, key)
+
+
+def manifest(**changes):
+    out = {"format": 4, "id": "native-demo", "name": "Native demo", "version": "1.0.0", "by": "mooboard",
+           "description": "A native app.", "category": "Lifestyle", "runtime": "native1", "arch": "esp32s3",
+           "minFirmware": "0.5.0-alpha.1", "boards": ["s3"]}
+    out.update(changes)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+class NativeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = tempfile.mkdtemp()
+        cls.key = new_key(cls.keys)
+        os.makedirs(os.path.join(cls.keys, "other"))
+        cls.other = new_key(os.path.join(cls.keys, "other"))
+        cls.xy = native.public_key(cls.key)
+        cls.good = code(cls.key)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.keys)
+
+    def tree(self, man=None, blob=None, record=None):
+        tree = Tree(self)
+        base = "Lifestyle/%s/" % (man or manifest())["name"]
+        tree.app("Lifestyle", (man or manifest())["name"], man or manifest(), {})
+        if blob is not False:
+            tree.write(base + "app.mbnp", self.good if blob is None else blob)
+        if record is not None:
+            tree.write(base + "native.json", json.dumps(record))
+        return tree
+
+    def options(self, **more):
+        return native.Options(trust=[self.xy], **more)
+
+    def built(self, tree, **options):
+        options.setdefault("native", self.options())
+        return tree.build(**options)
+
+    def refused(self, tree, words, **options):
+        with self.assertRaises(build.Refused) as caught:
+            self.built(tree, **options)
+        self.assertIn(words, str(caught.exception))
+
+    def board(self):
+        return native.Board(trust=[self.xy])
+
+    # ---- a good row ---------------------------------------------------------------------------------------------
+
+    def test_a_native_app_is_a_native1_row_in_index2_alone(self):
+        out = self.built(self.tree())
+        rows = {r["id"]: r for r in json.loads(read(os.path.join(out, "index2.json")))["apps"]}
+        row = rows["native-demo"]
+        self.assertEqual(("native1", "native1", ["s3"], "0.5.0-alpha.1", "native-demo-1.0.0.mooboard"),
+                         (row["uses"], row["runtime"], row["boards"], row["minFirmware"], row["file"]))
+        self.assertNotIn("native", row)
+        legacy = json.loads(read(os.path.join(out, "index.json")))
+        self.assertEqual(["prayer"], [r["id"] for r in legacy["apps"]])
+        self.assertNotIn("nativeFloor", legacy)
+        pkg = read(os.path.join(out, row["file"]))
+        self.assertEqual((len(pkg), hashlib.sha256(pkg).hexdigest()), (row["size"], row["sha256"]))
+        with zipfile.ZipFile(io.BytesIO(pkg)) as z:
+            self.assertEqual(["mooboard.json", "icon.png", "app.mbnp"], z.namelist())
+            man = z.read("mooboard.json")
+            self.assertEqual(self.good, z.read("app.mbnp"))
+        self.assertEqual(native.manifest_bytes(json.loads(man)), man)
+        parsed = json.loads(man)
+        self.assertEqual(list(parsed), ["format", "id", "name", "version", "by", "description", "category", "runtime",
+                                        "sdk", "arch", "code", "minFirmware", "boards"])
+        self.assertEqual(("1.1", {"bytes": len(self.good), "sha256": hashlib.sha256(self.good).hexdigest()}),
+                         (parsed["sdk"], parsed["code"]))
+        self.assertEqual(1, len(native.board_check(out, self.board(), order=build.order)))
+        self.assertEqual(8 * 1024 + 8 + 4, row["draw"]["ram"])   # a renderer's base plus its text, data, and bss
+
+    def test_given_sdk_and_code_must_be_the_codes_and_floor_raises_its_minimum(self):
+        code_field = {"bytes": len(self.good), "sha256": hashlib.sha256(self.good).hexdigest()}
+        out = self.built(self.tree(manifest(sdk="1.1", code=code_field)), floor="0.5.0")
+        row = [r for r in json.loads(read(os.path.join(out, "index2.json")))["apps"] if r["id"] == "native-demo"][0]
+        self.assertEqual("0.5.0", row["minFirmware"])
+        self.assertEqual(1, len(native.board_check(out, native.Board("0.5.0", trust=[self.xy]), order=build.order)))
+        with self.assertRaises(native.Refused):   # a 0.4.10 board is not offered it
+            native.board_check(out, native.Board("0.4.10", trust=[self.xy]), order=build.order)
+
+    def test_a_source_without_its_code_needs_the_firmware_and_the_native_key(self):
+        self.refused(self.tree(blob=False, record={"source": "native-apps/demo"}), "builder/native.py pack")
+        self.refused(self.tree(blob=False), "needs app.mbnp")
+
+    def test_a_native_app_takes_only_its_own_keys_and_a_new_enough_firmware(self):
+        self.refused(self.tree(manifest(settings=[])), "not a key a native app takes")
+        self.refused(self.tree(manifest(minFirmware="0.4.10")), "needs minFirmware 0.5.0-alpha.1")
+        self.refused(self.tree(manifest(runtime="lua54")), "format 4 with runtime")
+        self.refused(self.tree(manifest(version="256.0.0")), "255")
+
+    # ---- wrong sdk ----------------------------------------------------------------------------------------------
+
+    def test_wrong_sdk(self):
+        self.refused(self.tree(blob=code(self.key, major=2)), "needs sdk 2.1")
+        self.refused(self.tree(blob=code(self.key, minor=2)), "needs sdk 1.2")
+        self.refused(self.tree(manifest(sdk="1.0")), "sdk 1.0 is not app.mbnp's 1.1")
+        self.refused(self.tree(manifest(sdk="v1")), "sdk must be major.minor")
+        self.built(self.tree(blob=code(self.key, minor=0)))   # an older minor runs
+
+    # ---- wrong arch ---------------------------------------------------------------------------------------------
+
+    def test_wrong_arch(self):
+        self.refused(self.tree(manifest(arch="esp32p4")), "arch must be esp32s3")
+        self.refused(self.tree(manifest(boards=["s3", "p4"])), 'boards ["s3"] alone')
+        self.refused(self.tree(manifest(boards=["p4"])), 'boards ["s3"] alone')
+
+    # ---- sha mismatch -------------------------------------------------------------------------------------------
+
+    def test_sha_mismatch(self):
+        wrong = {"bytes": len(self.good), "sha256": "0" * 64}
+        self.refused(self.tree(manifest(code=wrong)), "code is not app.mbnp's")
+        self.refused(self.tree(manifest(code={"bytes": 4, "sha256": hashlib.sha256(self.good).hexdigest()})),
+                     "code is not app.mbnp's")
+        self.refused(self.tree(record={"source": "native-apps/demo", "sha256": "1" * 64}), "not the package")
+        self.built(self.tree(record={"source": "native-apps/demo", "firmware": "a" * 40,
+                                     "sha256": hashlib.sha256(self.good).hexdigest()}))
+
+    # ---- unsigned -----------------------------------------------------------------------------------------------
+
+    def test_unsigned(self):
+        self.refused(self.tree(blob=self.good[:-64] + bytes(64)), "not signed by the store's native key")
+        self.refused(self.tree(blob=code(self.other)), "not signed by the store's native key")
+        self.refused(self.tree(blob=self.good[:-64]), "not a native package (short)")
+        self.refused(self.tree(blob=self.good + bytes(4)), "not a native package (sizes)")
+        flipped = bytearray(self.good)
+        flipped[50] ^= 1
+        self.refused(self.tree(blob=bytes(flipped)), "not signed")
+        # the store's own key is the default trust, which this test key is not
+        self.refused(self.tree(), "not signed by the store's native key (401b874d)", native=native.Options())
+
+    def test_the_code_must_name_this_app_and_version_with_a_stack_bound(self):
+        self.refused(self.tree(blob=code(self.key, app_id="other")), "another app's or version's")
+        self.refused(self.tree(blob=code(self.key, version="1.0.1")), "another app's or version's")
+        self.refused(self.tree(blob=code(self.key, stack=0)), "no stack bound")
+        self.refused(self.tree(blob=b"MBNX" + self.good[4:]), "(magic)")
+
+    # ---- the board's check catches a dist changed after the build -----------------------------------------------
+
+    def test_the_board_check_refuses_a_package_swapped_after_the_build(self):
+        out = self.built(self.tree())
+        index = json.loads(read(os.path.join(out, "index2.json")))
+        row = [r for r in index["apps"] if r["id"] == "native-demo"][0]
+        with zipfile.ZipFile(io.BytesIO(read(os.path.join(out, row["file"])))) as z:
+            man = json.loads(z.read("mooboard.json"))
+        other = code(self.other)
+        man["code"] = {"bytes": len(other), "sha256": hashlib.sha256(other).hexdigest()}
+        pkg = build.write_zip([("mooboard.json", native.manifest_bytes(man)), ("icon.png", png()), ("app.mbnp", other)])
+        with open(os.path.join(out, row["file"]), "wb") as f:
+            f.write(pkg)
+        row.update(size=len(pkg), sha256=hashlib.sha256(pkg).hexdigest())
+        with open(os.path.join(out, "index2.json"), "w") as f:
+            json.dump(index, f)
+        with self.assertRaises(native.Refused) as caught:
+            native.board_check(out, self.board())
+        self.assertIn("signature", str(caught.exception))
+
+    # ---- the floor list -----------------------------------------------------------------------------------------
+
+    def test_the_floor_list_rides_in_both_indexes(self):
+        tree = self.tree()
+        blob = floor_list(self.key, 3, [("native-demo", "1.0.0"), ("dice", None)])
+        tree.write(native.FLOOR_FILE, blob)
+        out = self.built(tree)
+        for name in ("index.json", "index2.json"):
+            self.assertEqual(blob.hex(), json.loads(read(os.path.join(out, name)))["nativeFloor"])
+        self.assertEqual(1, len(native.board_check(out, self.board())))
+        self.built(tree, previous_floor=blob.hex())   # the same list again
+        self.built(tree, previous_floor=floor_list(self.key, 2, []).hex())   # a higher serial replaces it
+        newer = floor_list(self.key, 4, [])
+        self.refused(tree, "serial 3; the live index's is 4", previous_floor=newer.hex())
+        same_serial = floor_list(self.key, 3, [])
+        self.refused(tree, "serial 3; the live index's is 3", previous_floor=same_serial.hex())
+
+    def test_a_floor_list_must_be_signed_and_keep_what_the_catalog_lists(self):
+        tree = self.tree()
+        tree.write(native.FLOOR_FILE, floor_list(self.other, 1, []))
+        self.refused(tree, "native-floor.bin is not signed")
+        tree.write(native.FLOOR_FILE, floor_list(self.key, 1, [("native-demo", "1.0.1")]))
+        self.refused(tree, "withdraws native-demo 1.0.0")
+        tree.write(native.FLOOR_FILE, floor_list(self.key, 1, [("native-demo", None)]))
+        self.refused(tree, "withdraws native-demo 1.0.0")
+        tree.write(native.FLOOR_FILE, b"MBNF" + bytes(8))
+        self.refused(tree, "not a floor list")
+        os.remove(os.path.join(tree.root, native.FLOOR_FILE))
+        self.refused(tree, "has no native-floor.bin", previous_floor=floor_list(self.key, 1, []).hex())
+
+    # ---- signatures -------------------------------------------------------------------------------------------
+
+    def test_der_and_raw_signatures_round_trip(self):
+        for r, s in ((b"\x80" + bytes(31), b"\x01" * 32), (bytes(31) + b"\x05", b"\x7f" * 32)):
+            self.assertEqual(r + s, native.der_to_raw(native.raw_to_der(r + s)))
+        self.assertEqual(native.STORE_KEY_FINGERPRINT, native.fingerprint(native.STORE_KEY))
+
+
+@unittest.skipUnless(os.path.isfile(os.path.join(SPORTS, "app.mbnp")), "no Sports package in this checkout")
+class SportsPackageTest(unittest.TestCase):
+    """the repo's Sports screens row, built and checked as a board on 0.5.0 installs it, with the firmware repo's
+    own native key, sdk, and Sports stack when it is beside this one"""
+
+    def test_the_sports_package_is_the_firmwares_and_passes_the_boards_check(self):
+        record = json.loads(read(os.path.join(SPORTS, "native.json")))
+        blob = read(os.path.join(SPORTS, "app.mbnp"))
+        self.assertEqual("native-apps/sports", record["source"])
+        self.assertRegex(record["firmware"], "^[0-9a-f]{40}$")
+        self.assertEqual(record["sha256"], hashlib.sha256(blob).hexdigest())
+        # kSportsPackageId, the id the firmware's Sports slot installs and loads
+        self.assertEqual(native.app_tag("sports-screens"), native.parse(blob)["tag"])
+        tree = Tree(self)
+        shutil.copytree(SPORTS, os.path.join(tree.root, "Lifestyle", "Sports screens"))
+        out = tree.build(floor="0.5.0")
+        firmware = os.path.isfile(os.path.join(FIRMWARE, "lib/pw_native/src/pw_native/NativeKey.h"))
+        board = native.firmware_board(FIRMWARE) if firmware else native.Board()
+        if firmware:
+            with open(os.path.join(FIRMWARE, "lib/pw_scenes/src/pw_scenes/sports/NativeSports.h")) as f:
+                self.assertIn('kSportsPackageId = "sports-screens"', f.read())
+            self.assertEqual([native.STORE_KEY], board.trust)
+        passed = native.board_check(out, board, order=build.order)
+        self.assertEqual(1, len(passed))
+        self.assertTrue(passed[0].startswith("sports-screens 1.0.0 (sdk 1.1"))
+
+
+if __name__ == "__main__":
+    unittest.main()
