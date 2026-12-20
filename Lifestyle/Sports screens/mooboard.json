@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "sports-screens",
+  "name": "Sports screens",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "The Sports screens, updated apart from the firmware.",
+  "category": "Lifestyle",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0-alpha.1",
+  "boards": [
+    "s3"
+  ]
+}
