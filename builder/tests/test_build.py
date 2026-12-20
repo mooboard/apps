@@ -752,6 +752,8 @@ class TheRepo(unittest.TestCase):
                     man = json.loads(read(path))
                     # a format 3 app runs its own Lua and the index calls that lua54 + a format 4 app is native1 code
                     man.setdefault("uses", "native1" if man.get("format") == 4 else "lua54")
+                    if "part" in man:   # a native part of a built-in app is in index2's parts, never its apps
+                        continue
                     if skipped and man["uses"] == "doom":
                         continue
                     want2.append((man["id"], man["name"], category, man["uses"]))

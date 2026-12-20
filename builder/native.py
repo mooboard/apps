@@ -10,7 +10,10 @@ An app folder is native when its mooboard.json is format 4 with "runtime": "nati
   data/, listing/, README.md, LICENSE as any app
 
 The package goes out as mooboard.json, icon.png, app.mbnp, then data/ by name, and its index2.json row carries
-"uses" and "runtime" "native1". The legacy index.json never lists it. The code is signed by the store's native key
+"uses" and "runtime" "native1". The legacy index.json never lists it. A part, mooboard.json's "part" naming the
+built-in app it draws for (NATIVE_PARTS, the firmware's Store.h kNativeStandIns), is no app of its own: its row goes
+in index2.json's "parts" and never "apps", so no store lists it, and the board installs it when that built-in is on
+(src/firmware/services/Apps.cpp stepNativeSports). "part" stays out of the packaged manifest. The code is signed by the store's native key
 (the firmware's pw_native/NativeKey.h), checked here as the board checks it; the catalog key signs the index as
 always. native-floor.bin at the repo's top, a signed floor list (native_pkg.py floor), goes in both indexes as
 "nativeFloor".
@@ -59,7 +62,9 @@ RUNTIME = "native1"
 ORDER = ("format", "id", "name", "version", "by", "description", "category", "runtime", "sdk", "arch", "code",
          "minFirmware", "api", "requires", "boards", "cores", "settings", "controls", "lights", "statusIcon")
 KEYS = ("format", "id", "name", "version", "by", "description", "category", "runtime", "sdk", "arch", "code",
-        "minFirmware", "boards")
+        "minFirmware", "boards", "part")
+# a part's id and the built-in app it draws for, as the firmware's Store.h kNativeStandIns pairs them
+NATIVE_PARTS = {"sports-screens": "sports"}
 NEEDED = ("format", "id", "name", "version", "by", "description", "category", "runtime", "arch", "minFirmware",
           "boards")
 FILES = ("mooboard.json", "icon.png", "app.mbnp", "native.json", "data", "listing", "README.md", "LICENSE")
@@ -298,6 +303,12 @@ def check_manifest(body, category, folder, build):
     if not isinstance(least, str) or not build.FIRMWARE.fullmatch(least) \
             or build.firmware_floor(least) < build.firmware_floor(NATIVE_FIRMWARE):
         raise build.Refused("%s: a native app needs minFirmware %s or later" % (where, NATIVE_FIRMWARE))
+    if "part" in man and NATIVE_PARTS.get(man["id"]) != man["part"]:
+        raise build.Refused("%s: part must be the built-in app the firmware draws %s for (%s)" % (
+            where, man["id"], ", ".join("%s for %s" % kv for kv in sorted(NATIVE_PARTS.items()))))
+    if man["id"] in NATIVE_PARTS and "part" not in man:
+        raise build.Refused('%s: %s is a part of %s; give "part": "%s" so no store lists it' % (
+            where, man["id"], NATIVE_PARTS[man["id"]], NATIVE_PARTS[man["id"]]))
     if "sdk" in man and (not isinstance(man["sdk"], str) or not SDK.fullmatch(man["sdk"])):
         raise build.Refused("%s: sdk must be major.minor" % where)
     if "code" in man:
@@ -380,6 +391,8 @@ def load(root, category, folder, build, floor=None, options=None):
             raise build.Refused("%s/%s is missing" % (where, name))
     man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build)
     man["minFirmware"] = build.raised(man["minFirmware"], floor)
+    if "part" in man and os.path.isdir(os.path.join(base, "listing")):
+        raise build.Refused("%s: a part has no store listing" % where)
     icon = build._read(os.path.join(base, "icon.png"))
     build.check_icon(icon, where + "/icon.png")
     record = read_record(base, where, build)
@@ -411,6 +424,8 @@ def load(root, category, folder, build, floor=None, options=None):
     build.check_size(man["id"], len(package), man["boards"])
     row = {key: man[key] for key in ("id", "name", "category", "by", "description", "version", "minFirmware")}
     row.update(uses=RUNTIME, boards=man["boards"], native=dict(info, sdk=sdk))
+    if "part" in man:
+        row["part"] = man["part"]
     return row, icon, package, man["boards"], len(entries), None
 
 
@@ -528,9 +543,14 @@ def board_check(dist, board=None, openssl="openssl", order=None):
             raise Refused("index.json and index2.json carry another nativeFloor")
     passed = []
     for row in index["apps"]:
+        if row.get("id") in NATIVE_PARTS or "part" in row:
+            raise Refused("%s: a part is in index2.json's apps, so stores list it" % row["id"])
+    for row in index["apps"] + index.get("parts", []):
         if row.get("uses") != RUNTIME:
             continue
         where = row.get("id", "?")
+        if row in index.get("parts", []) and (row.get("part") is None or NATIVE_PARTS.get(row["id"]) != row["part"]):
+            raise Refused("%s: its part is not the built-in the firmware pairs it with" % where)
         if any(r.get("id") == row["id"] for r in legacy["apps"]):
             raise Refused("%s: the legacy index.json lists a native app" % where)
         if row.get("runtime") != RUNTIME:

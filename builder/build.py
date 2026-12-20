@@ -1208,10 +1208,12 @@ def index_bytes(rows, generated, events=None, native_floor=None):
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def index2_bytes(rows, generated, events=None, native_floor=None):
+def index2_bytes(rows, generated, events=None, native_floor=None, parts=None):
     """index2.json u653 + index.json's rows with cores, runtime, and the icon and the LED icon as slices of icons2.bin
-    + the signed native floor list's hex u1228"""
+    + the signed native floor list's hex u1228 + native parts of built-in apps in "parts", which no store lists"""
     index = {"format": 2, "stamp": generated, "categories": list(CATEGORIES), "apps": rows}
+    if parts:
+        index["parts"] = parts
     if events:
         index["seasonal"] = events
     if native_floor:
@@ -1303,7 +1305,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         raise Refused("--generated must be YYYY-MM-DDTHH:MM:SSZ")
     check_generated(generated, previous, now)
     cores, packages = build_cores(root, previous_cores, say)
-    rows, rows2, icons2, seen, listed_apps, natives = [], [], bytearray(), set(), {}, []
+    rows, rows2, icons2, seen, listed_apps, natives, parts = [], [], bytearray(), set(), {}, [], []
     for category, folder in find_apps(root):
         try:
             man, icon, package, boards, count, words = load_app(root, category, folder, floor, native)
@@ -1337,6 +1339,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         row = {key_: man[key_] for key_ in ("id", "name", "category", "by", "description", "version", "uses",
                                              "minFirmware", "api", "requires") if key_ in man}
         row.update(boards=boards, file=name, size=len(package), sha256=hashlib.sha256(package).hexdigest())
+        if "part" in man:   # the built-in app a native part draws for u1228
+            row["part"] = man["part"]
         hosted = {}
         if words is not None:
             file = "%s-%s.words" % (man["id"], man["version"])
@@ -1356,7 +1360,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             row["led"] = {"offset": len(icons2), "length": len(led), "sha256": hashlib.sha256(led).hexdigest()}
             icons2 += led
         row["draw"] = draw   # index2's alone, so index.json's contract stays as it was
-        rows2.append(row)
+        (parts if "part" in man else rows2).append(row)
         say("%s/%s: %s, %d bytes, %d entries" % (category, folder, name, len(package), count))
         least = json.loads(_read(os.path.join(root, category, folder, "mooboard.json"))).get("minFirmware")
         if least is not None and least != man.get("minFirmware"):
@@ -1383,7 +1387,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         serial, floor_rows = native_apps.parse_floor(bytes.fromhex(native_floor))
         say("%s: nativeFloor serial %d, %d rows" % (native_apps.FLOOR_FILE, serial, len(floor_rows)))
     index, index2, listed = index_bytes(rows, generated, events, native_floor), \
-        index2_bytes(rows2, generated, events, native_floor), cores_bytes(cores, generated)
+        index2_bytes(rows2, generated, events, native_floor, parts), cores_bytes(cores, generated)
     for body, file, cap in ((index, "index.json", INDEX_CAP), (index2, "index2.json", INDEX2_CAP),
                             (listed, "cores.json", CORES_CAP)):
         if len(body) > cap:
@@ -1408,7 +1412,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             f.write(signature[0])
         say("%s: signed with the key %s" % (name, signature[1]))
     say("index.json: %d apps, %d bytes, sha256 %s" % (len(rows), len(index), hashlib.sha256(index).hexdigest()))
-    say("index2.json: %d apps, %d bytes, sha256 %s" % (len(rows2), len(index2), hashlib.sha256(index2).hexdigest()))
+    say("index2.json: %d apps, %d parts, %d bytes, sha256 %s" % (len(rows2), len(parts), len(index2),
+                                                                hashlib.sha256(index2).hexdigest()))
     say("cores.json: %d cores, %d bytes, sha256 %s" % (len(cores), len(listed), hashlib.sha256(listed).hexdigest()))
     return index
 

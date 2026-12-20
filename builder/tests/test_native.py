@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 BUILDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -202,6 +203,37 @@ class NativeTest(unittest.TestCase):
             native.board_check(out, self.board())
         self.assertIn("signature", str(caught.exception))
 
+    # ---- a part of a built-in app ---------------------------------------------------------------------------------
+
+    @unittest.mock.patch.dict(native.NATIVE_PARTS, {"native-demo": "demo"})
+    def test_a_part_is_in_index2s_parts_and_no_stores_apps(self):
+        out = self.built(self.tree(manifest(part="demo")))
+        index2 = json.loads(read(os.path.join(out, "index2.json")))
+        self.assertEqual(["prayer"], [r["id"] for r in index2["apps"]])
+        self.assertEqual([("native-demo", "demo", "native1")], [(r["id"], r["part"], r["uses"]) for r in index2["parts"]])
+        self.assertNotIn("parts", json.loads(read(os.path.join(out, "index.json"))))
+        with zipfile.ZipFile(io.BytesIO(read(os.path.join(out, index2["parts"][0]["file"])))) as z:
+            self.assertNotIn("part", json.loads(z.read("mooboard.json")))   # the board's format 4 has no such key
+        self.assertEqual(1, len(native.board_check(out, self.board())))
+        # moved into apps after the build, a store would list it
+        index2["apps"].append(index2.pop("parts")[0])
+        with open(os.path.join(out, "index2.json"), "w") as f:
+            json.dump(index2, f)
+        with self.assertRaises(native.Refused) as caught:
+            native.board_check(out, self.board())
+        self.assertIn("stores list it", str(caught.exception))
+
+    @unittest.mock.patch.dict(native.NATIVE_PARTS, {"native-demo": "demo"})
+    def test_a_part_names_the_built_in_the_firmware_pairs_it_with(self):
+        self.refused(self.tree(manifest(part="sports")), "part must be the built-in app")
+        self.refused(self.tree(manifest()), 'give "part": "demo"')
+        tree = self.tree(manifest(part="demo"))
+        tree.write("Lifestyle/Native demo/listing/history.json", "[]")
+        self.refused(tree, "a part has no store listing")
+
+    def test_an_app_the_firmware_pairs_with_no_built_in_is_no_part(self):
+        self.refused(self.tree(manifest(part="demo")), "part must be the built-in app")
+
     # ---- the floor list -----------------------------------------------------------------------------------------
 
     def test_the_floor_list_rides_in_both_indexes(self):
@@ -271,6 +303,12 @@ class SportsPackageTest(unittest.TestCase):
             with open(os.path.join(FIRMWARE, "lib/pw_scenes/src/pw_scenes/sports/NativeSports.h")) as f:
                 self.assertIn('kSportsPackageId = "sports-screens"', f.read())
             self.assertEqual([native.STORE_KEY], board.trust)
+        index2 = json.loads(read(os.path.join(out, "index2.json")))
+        self.assertNotIn("sports-screens", [r["id"] for r in index2["apps"]])
+        self.assertEqual([("sports-screens", "sports")], [(r["id"], r["part"]) for r in index2["parts"]])
+        if firmware:   # the firmware's own pairing of the built-in and its package
+            with open(os.path.join(FIRMWARE, "lib/pw_apps/src/pw_apps/Store.h")) as f:
+                self.assertIn('{"sports", "sports-screens"}', f.read())
         passed = native.board_check(out, board, order=build.order)
         self.assertEqual(1, len(passed))
         self.assertTrue(passed[0].startswith("sports-screens 1.0.0 (sdk 1.1"))
