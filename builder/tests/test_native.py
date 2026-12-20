@@ -40,11 +40,7 @@ def code(key, app_id="native-demo", version="1.0.0", major=1, minor=1, stack=102
 
 
 def floor_list(key, serial, rows):
-    body = native.FLOOR_MAGIC + struct.pack("<HHI", 1, len(rows), serial)
-    for app_id, lowest in rows:
-        body += struct.pack("<II", native.app_tag(app_id),
-                            native.FLOOR_NONE if lowest is None else native.pack_version(lowest))
-    return native.sign(body, key)
+    return native.make_floor(rows, serial, key)
 
 
 def manifest(**changes):
@@ -235,6 +231,15 @@ class NativeTest(unittest.TestCase):
         self.refused(tree, "not a floor list")
         os.remove(os.path.join(tree.root, native.FLOOR_FILE))
         self.refused(tree, "has no native-floor.bin", previous_floor=floor_list(self.key, 1, []).hex())
+
+    def test_a_floor_list_is_the_firmwares_layout(self):
+        blob = floor_list(self.key, 7, [("sports-screens", "1.0.2"), ("dice", None)])
+        self.assertEqual(12 + 16 + 64, len(blob))
+        self.assertEqual((7, [(native.app_tag("sports-screens"), 0x01000002), (native.app_tag("dice"), 0xFFFFFFFF)]),
+                         native.parse_floor(blob))
+        self.assertTrue(native.verify(blob[:-64], blob[-64:], self.xy))
+        with self.assertRaises(native.Refused):
+            native.make_floor([("dice", "1.0")], 1, self.key)
 
     # ---- signatures -------------------------------------------------------------------------------------------
 

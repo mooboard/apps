@@ -19,6 +19,8 @@ always. native-floor.bin at the repo's top, a signed floor list (native_pkg.py f
       builds the source native.json names in the firmware repo, signs it, writes app.mbnp and native.json
   python3 builder/native.py boardcheck dist [--firmware FIRMWARE_REPO]
       checks every native row in dist/index2.json and its package as a board's store install does
+  python3 builder/native.py floor sports-screens=1.0.2 dice=none --serial 2 --key NATIVE_KEY_PEM
+      writes native-floor.bin, as the firmware's native_pkg.py floor does, signed through openssl
 
 Python 3 standard library and the openssl command only.
 """
@@ -458,6 +460,18 @@ def floor_hex(root, native_rows, previous, options):
     return blob.hex()
 
 
+def make_floor(rows, serial, key, openssl="openssl"):
+    """a signed floor list of (app id, lowest version or None to withdraw the app whole)"""
+    if len(rows) > FLOOR_ROWS_MAX or not 0 < serial <= 0xFFFFFFFF:
+        raise Refused("a floor list is 64 rows at most and a serial from 1")
+    body = FLOOR_MAGIC + struct.pack("<HHI", 1, len(rows), serial)
+    for app_id, lowest in rows:
+        if lowest is not None and pack_version(lowest) is None:
+            raise Refused("%s is not a version a board packs" % lowest)
+        body += struct.pack("<II", app_tag(app_id), FLOOR_NONE if lowest is None else pack_version(lowest))
+    return sign(body, key, openssl)
+
+
 def previous_floor(path):
     """the nativeFloor of an earlier index.json or None"""
     try:
@@ -630,6 +644,11 @@ def main(argv=None):
     c.add_argument("--firmware", help="the firmware repo, to read its native key, sdk, and stack from its headers")
     c.add_argument("--version", default="0.5.0", help="the board's firmware version")
     c.add_argument("--openssl", default="openssl")
+    f = sub.add_parser("floor", help="write native-floor.bin at the repo's top")
+    f.add_argument("rows", nargs="*", help="id=lowest version, or id=none to withdraw the app")
+    f.add_argument("--serial", type=int, required=True, help="higher than the live index's")
+    f.add_argument("--key", required=True, help="the store's native key (PEM)")
+    f.add_argument("--openssl", default="openssl")
     args = parser.parse_args(argv)
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build
@@ -639,6 +658,18 @@ def main(argv=None):
             print("%s/%s: %d B, sdk %d.%d, text %d, data %d, bss %d, stack %d, firmware %s" % (
                 args.app, CODE, len(blob), info["sdkMajor"], info["sdkMinor"], info["text"], info["data"],
                 info["bss"], info["stack"], sha))
+        elif args.cmd == "floor":
+            rows = []
+            for r in args.rows:
+                app_id, _, lowest = r.partition("=")
+                if not app_id or not lowest:
+                    raise Refused("a row is id=version or id=none: %r" % r)
+                rows.append((app_id, None if lowest == "none" else lowest))
+            blob = make_floor(rows, args.serial, args.key, args.openssl)
+            path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), FLOOR_FILE)
+            with open(path, "wb") as out:
+                out.write(blob)
+            print("%s: %d B, %d rows, serial %d" % (FLOOR_FILE, len(blob), len(rows), args.serial))
         else:
             board = firmware_board(args.firmware, args.version) if args.firmware else Board(args.version)
             for line in board_check(args.dist, board, args.openssl, build.order):
