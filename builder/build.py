@@ -24,6 +24,9 @@ A native app (u1228, builder/native.py) is a format 4 folder with app.mbnp, the 
 PSRAM: its package is mooboard.json, icon.png, app.mbnp, then data/, index2.json lists it with "runtime": "native1"
 and index.json never does. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
 --native-key build an app.mbnp that only its native.json names from the firmware repo.
+A music look is a native app in "Music Themes/". index2.json lists it in "themes", never in "apps" or "categories":
+0.4.10 boards and older phone apps read both of those and would show it as an app they can't run. A held app
+(native.json's "held") waits for its signed code: a plain build leaves it out, and one with --key refuses it.
 Python 3 standard library and the openssl command only.
 """
 import argparse
@@ -60,6 +63,9 @@ def read_categories(root):
 
 
 CATEGORIES = read_categories(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# the music looks' folder and category + not in categories.txt, as 0.4.10 boards list every category there
+THEMES = "Music Themes"
+THEMES_MAX = 32   # the firmware's kCatalogThemesMax
 # the catalog's renderers u517 u532 + their sheet is their manifest's settings and controls + the firmware's
 # pw_model/store/Keys.h lists the keys each takes and tools/tests/test_store_keys.py there holds this table to it +
 # kind is card (takes its turn) hold (holds the panel while it runs) or night (ok to wake: a card by day that holds
@@ -300,6 +306,14 @@ P256_SPKI_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107
 class Skipped(Exception):
     """an app the build leaves out with a note while the rest of the catalog builds + only DOOM, whose WAD chunks are
     never in git (doom.py)"""
+
+
+class Held(Exception):
+    """a native app waiting for its signed code, with its man and icon"""
+
+    def __init__(self, where, man, icon):
+        Exception.__init__(self, "%s, no signed %s yet (python3 builder/native.py pack)" % (where, "app.mbnp"))
+        self.man, self.icon = man, icon
 
 
 class Refused(Exception):
@@ -879,12 +893,15 @@ def _visible(names):
     return sorted(n for n in names if not n.startswith("."))
 
 
-def read_data(folder, where):
+def read_data(folder, where, apart=()):
+    """data/'s files by path + `apart` names the ones at its top a caller reads itself"""
     data = {}
     for top, dirs, names in os.walk(folder):
         dirs[:] = _visible(dirs)
         for name in _visible(names):
             path = os.path.relpath(os.path.join(top, name), folder).replace(os.sep, "/")
+            if path in apart:
+                continue
             if not DATA_PATH.fullmatch(path):
                 raise Refused("%s/data/%s is not an allowed name (a-z, A-Z, 0-9, _ and -, .json or .bin, "
                               "%d folders deep at most)" % (where, path, MAX_DEPTH - 1))
@@ -1183,12 +1200,13 @@ def find_apps(root):
     for top in _visible(os.listdir(root)):
         if not os.path.isdir(os.path.join(root, top)) or top in NOT_APPS:
             continue
-        if top not in CATEGORIES:
+        if top not in CATEGORIES + (THEMES,):
             raise Refused("%s is not a category (%s)" % (top, ", ".join(CATEGORIES)))
         for folder in _visible(os.listdir(os.path.join(root, top))):
             if os.path.isdir(os.path.join(root, top, folder)):
                 apps.append((top, folder))
-    return sorted(apps, key=lambda a: (CATEGORIES.index(a[0]), a[1]))
+    # looks last, so every older app's icon keeps its place in icons2.bin
+    return sorted(apps, key=lambda a: ((CATEGORIES + (THEMES,)).index(a[0]), a[1]))
 
 
 def led_strip(root, category, folder, shown):
@@ -1208,12 +1226,15 @@ def index_bytes(rows, generated, events=None, native_floor=None):
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
-def index2_bytes(rows, generated, events=None, native_floor=None, parts=None):
+def index2_bytes(rows, generated, events=None, native_floor=None, parts=None, themes=None):
     """index2.json u653 + index.json's rows with cores, runtime, and the icon and the LED icon as slices of icons2.bin
-    + the signed native floor list's hex u1228 + native parts of built-in apps in "parts", which no store lists"""
+    + the signed native floor list's hex u1228 + native parts of built-in apps in "parts", which no store lists
+    + the music looks in "themes", which boards and phone apps before 0.5.0 pass over"""
     index = {"format": 2, "stamp": generated, "categories": list(CATEGORIES), "apps": rows}
     if parts:
         index["parts"] = parts
+    if themes:
+        index["themes"] = themes
     if events:
         index["seasonal"] = events
     if native_floor:
@@ -1305,13 +1326,24 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         raise Refused("--generated must be YYYY-MM-DDTHH:MM:SSZ")
     check_generated(generated, previous, now)
     cores, packages = build_cores(root, previous_cores, say)
-    rows, rows2, icons2, seen, listed_apps, natives, parts = [], [], bytearray(), set(), {}, [], []
+    rows, rows2, icons2, seen, listed_apps, natives, parts, themes = [], [], bytearray(), set(), {}, [], [], []
     for category, folder in find_apps(root):
         try:
             man, icon, package, boards, count, words = load_app(root, category, folder, floor, native)
         except Skipped as skipped:
             say("skipped %s" % skipped)
             continue
+        except Held as held:
+            if key:
+                raise Refused("%s/%s is held: pack it before a signed build" % (category, folder))
+            say("held: %s" % held)
+            shown = listing.check(os.path.join(root, category, folder), held.man, held.icon, category,
+                                  "%s/%s" % (category, folder))
+            if shown is not None:
+                listed_apps[held.man["id"]] = shown
+            continue
+        if category == THEMES and "native" not in man:
+            raise Refused("%s/%s: a look is a native app" % (category, folder))
         if man["id"] in seen:
             raise Refused("two apps have the id %s" % man["id"])
         seen.add(man["id"])
@@ -1360,7 +1392,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             row["led"] = {"offset": len(icons2), "length": len(led), "sha256": hashlib.sha256(led).hexdigest()}
             icons2 += led
         row["draw"] = draw   # index2's alone, so index.json's contract stays as it was
-        (parts if "part" in man else rows2).append(row)
+        (parts if "part" in man else themes if category == THEMES else rows2).append(row)
         say("%s/%s: %s, %d bytes, %d entries" % (category, folder, name, len(package), count))
         least = json.loads(_read(os.path.join(root, category, folder, "mooboard.json"))).get("minFirmware")
         if least is not None and least != man.get("minFirmware"):
@@ -1379,6 +1411,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         raise Refused("%d apps, over the %d a board reads (pw_apps kCatalogAppsMax)" % (len(rows), APPS_MAX))
     if len(rows2) > APPS2_MAX:
         raise Refused("%d apps, over the %d index2.json holds" % (len(rows2), APPS2_MAX))
+    if len(themes) > THEMES_MAX:
+        raise Refused("%d looks, over the %d a board reads" % (len(themes), THEMES_MAX))
     try:
         native_floor = native_apps.floor_hex(root, natives, previous_floor, native)
     except native_apps.Refused as refused:
@@ -1387,7 +1421,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         serial, floor_rows = native_apps.parse_floor(bytes.fromhex(native_floor))
         say("%s: nativeFloor serial %d, %d rows" % (native_apps.FLOOR_FILE, serial, len(floor_rows)))
     index, index2, listed = index_bytes(rows, generated, events, native_floor), \
-        index2_bytes(rows2, generated, events, native_floor, parts), cores_bytes(cores, generated)
+        index2_bytes(rows2, generated, events, native_floor, parts, themes), cores_bytes(cores, generated)
     for body, file, cap in ((index, "index.json", INDEX_CAP), (index2, "index2.json", INDEX2_CAP),
                             (listed, "cores.json", CORES_CAP)):
         if len(body) > cap:
@@ -1412,8 +1446,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             f.write(signature[0])
         say("%s: signed with the key %s" % (name, signature[1]))
     say("index.json: %d apps, %d bytes, sha256 %s" % (len(rows), len(index), hashlib.sha256(index).hexdigest()))
-    say("index2.json: %d apps, %d parts, %d bytes, sha256 %s" % (len(rows2), len(parts), len(index2),
-                                                                hashlib.sha256(index2).hexdigest()))
+    say("index2.json: %d apps, %d parts, %d themes, %d bytes, sha256 %s" % (
+        len(rows2), len(parts), len(themes), len(index2), hashlib.sha256(index2).hexdigest()))
     say("cores.json: %d cores, %d bytes, sha256 %s" % (len(cores), len(listed), hashlib.sha256(listed).hexdigest()))
     return index
 
@@ -1426,6 +1460,8 @@ def listings_rows(root):
             man, icon = load_app(root, category, folder)[:2]
         except Skipped:
             continue
+        except Held as held:
+            man, icon = held.man, held.icon
         shown = listing.check(os.path.join(root, category, folder), man, icon, category, "%s/%s" % (category, folder))
         if shown is not None:
             rows[man["id"]] = shown

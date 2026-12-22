@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -19,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import native  # noqa: E402
 from test_build import Tree, png, read  # noqa: E402
+from test_listing import png as sheet  # noqa: E402
 
 FIRMWARE = os.environ.get("PW_FIRMWARE") or os.path.join(os.path.dirname(REPO), "v050-int")
 SPORTS = os.path.join(REPO, "Lifestyle", "Sports screens")
@@ -52,7 +54,7 @@ def manifest(**changes):
     return {k: v for k, v in out.items() if v is not None}
 
 
-class NativeTest(unittest.TestCase):
+class NativeCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.keys = tempfile.mkdtemp()
@@ -91,6 +93,8 @@ class NativeTest(unittest.TestCase):
     def board(self):
         return native.Board(trust=[self.xy])
 
+
+class NativeTest(NativeCase):
     # ---- a good row ---------------------------------------------------------------------------------------------
 
     def test_a_native_app_is_a_native1_row_in_index2_alone(self):
@@ -141,7 +145,8 @@ class NativeTest(unittest.TestCase):
 
     def test_wrong_sdk(self):
         self.refused(self.tree(blob=code(self.key, major=2)), "needs sdk 2.1")
-        self.refused(self.tree(blob=code(self.key, minor=2)), "needs sdk 1.2")
+        self.refused(self.tree(blob=code(self.key, minor=native.SDK_MINOR + 1)),
+                     "needs sdk 1.%d" % (native.SDK_MINOR + 1))
         self.refused(self.tree(manifest(sdk="1.0")), "sdk 1.0 is not app.mbnp's 1.1")
         self.refused(self.tree(manifest(sdk="v1")), "sdk must be major.minor")
         self.built(self.tree(blob=code(self.key, minor=0)))   # an older minor runs
@@ -175,7 +180,7 @@ class NativeTest(unittest.TestCase):
         flipped[50] ^= 1
         self.refused(self.tree(blob=bytes(flipped)), "not signed")
         # the store's own key is the default trust, which this test key is not
-        self.refused(self.tree(), "not signed by the store's native key (401b874d)", native=native.Options())
+        self.refused(self.tree(), "401b874d)", native=native.Options())
 
     def test_the_code_must_name_this_app_and_version_with_a_stack_bound(self):
         self.refused(self.tree(blob=code(self.key, app_id="other")), "another app's or version's")
@@ -281,6 +286,155 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(native.STORE_KEY_FINGERPRINT, native.fingerprint(native.STORE_KEY))
 
 
+LOOKS = os.path.join(REPO, build.THEMES)
+LOOK = {"id": "neon-glow", "name": "Neon glow", "category": build.THEMES, "minFirmware": "0.5.0"}
+
+
+def look_png(columns=8, rows=15):
+    """a sheet of 128 x 32 frames as the simulator's --export-themes writes one"""
+    return sheet([[(0, 0, 0)] * (128 * columns)] * (32 * rows))
+
+
+class ThemeTest(NativeCase):
+    """the music looks: native apps in index2's own "themes" list, which 0.4.10 boards and older apps never read"""
+
+    def theme(self, man=None, blob=None, listing=True, record=None, **changes):
+        man = man or manifest(**dict(LOOK, **changes))
+        tree = Tree(self)
+        base = "%s/%s/" % (build.THEMES, man["name"])
+        tree.app(build.THEMES, man["name"], man, {})
+        if blob is not False:
+            tree.write(base + "app.mbnp", code(self.key, app_id=man["id"], minor=3) if blob is None else blob)
+        if record:
+            tree.write(base + "native.json", json.dumps(record))
+        if listing:
+            tree.write(base + "listing/look.png", look_png())
+            tree.write(base + "listing/history.json",
+                       json.dumps([{"version": "1.0", "date": "2026-12-22", "notes": "First release."}]))
+            self.listings(tree)
+        return tree
+
+    def listings(self, tree):
+        with unittest.mock.patch.object(native, "STORE_KEY", self.xy):
+            tree.write("listings.json", build.listing.top_bytes(build.listings_rows(tree.root)))
+
+    def index2(self, out):
+        return json.loads(read(os.path.join(out, "index2.json")))
+
+    def test_a_look_is_in_themes_and_nothing_older_reads_moves(self):
+        before = Tree(self).build()
+        out = self.built(self.theme())
+        index2, old = self.index2(out), self.index2(before)
+        self.assertEqual(["neon-glow"], [r["id"] for r in index2["themes"]])
+        self.assertEqual((build.THEMES, "native1", "native1", "0.5.0"),
+                         tuple(index2["themes"][0][k] for k in ("category", "uses", "runtime", "minFirmware")))
+        self.assertNotIn(build.THEMES, index2["categories"])
+        # but for "themes", index2 and index.json are the bytes they were, and the icons come after every older one
+        del index2["themes"]
+        self.assertEqual(json.dumps(old), json.dumps(index2))
+        self.assertEqual(read(os.path.join(before, "index.json")), read(os.path.join(out, "index.json")))
+        was, now = read(os.path.join(before, "icons2.bin")), read(os.path.join(out, "icons2.bin"))
+        self.assertEqual(was, now[:len(was)])
+        self.assertGreater(len(now), len(was))
+        self.assertEqual(1, len(native.board_check(out, self.board(), order=build.order)))
+
+    def test_no_looks_no_themes_key(self):
+        self.assertNotIn("themes", self.index2(Tree(self).build()))
+
+    def test_the_board_check_wants_a_look_in_themes_alone(self):
+        out = self.built(self.theme())
+        index2 = self.index2(out)
+        row = index2["themes"][0]
+
+        def told(change):
+            changed = json.loads(json.dumps(index2))
+            change(changed)
+            with open(os.path.join(out, "index2.json"), "w") as f:
+                json.dump(changed, f)
+            with self.assertRaises(native.Refused) as caught:
+                native.board_check(out, self.board())
+            return str(caught.exception)
+        self.assertIn("older boards list it", told(lambda i: i["apps"].append(i.pop("themes")[0])))
+        self.assertIn("older boards show it", told(lambda i: i["categories"].append(build.THEMES)))
+        self.assertIn("not a look", told(lambda i: i["themes"][0].update(category="Tools")))
+        self.assertIn("twice", told(lambda i: i["themes"].append(row)))
+
+    def test_only_a_native_app_is_a_look_and_a_look_fits_the_draw_stack(self):
+        tree = Tree(self)
+        tree.app(build.THEMES, "Plain", {"format": 2, "id": "plain", "name": "Plain", "version": "1.0.0",
+                                         "by": "mooboard", "description": "Not one.", "category": build.THEMES,
+                                         "uses": "plasma"}, {})
+        with self.assertRaises(build.Refused):
+            tree.build()
+        out = self.built(self.theme(blob=code(self.key, app_id="neon-glow", minor=3, stack=native.Board().stack_free)))
+        with self.assertRaises(native.Refused) as caught:
+            native.board_check(out, self.board())
+        self.assertIn("stack", str(caught.exception))
+
+    def test_a_fonts_license_goes_in_the_package(self):
+        tree = self.theme()
+        tree.write("%s/Neon glow/data/Pacifico-OFL.txt" % build.THEMES, "OFL")
+        out = self.built(tree)
+        with zipfile.ZipFile(os.path.join(out, "neon-glow-1.0.0.mooboard")) as z:
+            self.assertEqual(["mooboard.json", "icon.png", "app.mbnp", "data/Pacifico-OFL.txt"], z.namelist())
+        self.assertEqual(1, len(native.board_check(out, self.board())))
+        tree.write("%s/Neon glow/data/notes.txt" % build.THEMES, "no")
+        self.refused(tree, "not an allowed name")
+
+    def test_a_held_look_is_left_out_and_never_signed_past(self):
+        tree = self.theme(blob=False, record={"source": "native-apps/neon-glow", "held": True})
+        notes = []
+        out = self.built(tree, say=notes.append)
+        self.assertNotIn("themes", self.index2(out))
+        self.assertEqual(1, len([n for n in notes if n.startswith("held: Music Themes/Neon glow")]))
+        self.refused(tree, "is held", key=self.key)
+
+    def test_a_looks_listing_is_its_picture_and_its_history(self):
+        tree = self.theme()
+        with unittest.mock.patch.object(native, "STORE_KEY", self.xy):
+            row = build.listings_rows(tree.root)["neon-glow"]
+        self.assertEqual({"path", "look", "history"}, set(row))
+        self.assertEqual(("Music Themes/Neon glow/listing/", 120), (row["path"], row["look"]))
+        # 0.4.10's page lists a listing whose path has one plain word first (portal/app.js LISTING_PATH), never this
+        self.assertIsNone(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9 _-]*/listing/", row["path"]))
+        folder = "%s/Neon glow/listing/" % build.THEMES
+        for body, why in ((sheet([[(0, 0, 0)] * 100] * 32), "128 x 32"), (look_png(9, 1), "8 columns"),
+                          (look_png(8, 38), "300"), (look_png() + bytes(96 * 1024), "96 KB")):
+            tree.write(folder + "look.png", body)
+            self.refused(tree, why)
+
+
+@unittest.skipUnless(os.path.isdir(LOOKS), "no looks in this checkout")
+class LooksTest(unittest.TestCase):
+    """the eight looks in this repo, by the firmware's package.json when its checkout has them"""
+
+    NAMES = {"big-word": "One big word", "word-pictures": "Word pictures", "flip-board": "Flip board",
+             "neon-sign": "Neon sign", "ride-the-wave": "Ride the wave", "bouncing-ball": "Bouncing ball",
+             "mixtape": "Mixtape", "night-drive": "Night drive"}
+
+    def test_the_eight_are_here_with_plain_words(self):
+        seen = {}
+        for folder in sorted(os.listdir(LOOKS)):
+            if folder.startswith("."):
+                continue
+            man = json.loads(read(os.path.join(LOOKS, folder, "mooboard.json")))
+            seen[man["id"]] = man["name"]
+            self.assertEqual("0.5.0", man["minFirmware"])
+            notes = json.loads(read(os.path.join(LOOKS, folder, "listing", "history.json")))[0]["notes"]
+            for words in (man["name"], man["description"], notes):
+                self.assertIsNone(re.search("[-\u2013\u2014;:]", words), words)
+            record = json.loads(read(os.path.join(LOOKS, folder, "native.json")))
+            self.assertEqual("native-apps/" + man["id"], record["source"])
+            source = os.path.join(FIRMWARE, record["source"])
+            if os.path.isfile(os.path.join(source, "package.json")):
+                spec = json.loads(read(os.path.join(source, "package.json")))
+                self.assertEqual({k: spec[k] for k in ("id", "name", "by", "description", "category", "minFirmware")},
+                                 {k: man[k] for k in ("id", "name", "by", "description", "category", "minFirmware")})
+                self.assertEqual(read(os.path.join(source, "icon.png")),
+                                 read(os.path.join(LOOKS, folder, "icon.png")))
+        self.assertEqual(self.NAMES, seen)
+
+
 @unittest.skipUnless(os.path.isfile(os.path.join(SPORTS, "app.mbnp")), "no Sports package in this checkout")
 class SportsPackageTest(unittest.TestCase):
     """the repo's Sports screens row, built and checked as a board on 0.5.0 installs it, with the firmware repo's
@@ -307,8 +461,8 @@ class SportsPackageTest(unittest.TestCase):
         self.assertNotIn("sports-screens", [r["id"] for r in index2["apps"]])
         self.assertEqual([("sports-screens", "sports")], [(r["id"], r["part"]) for r in index2["parts"]])
         if firmware:   # the firmware's own pairing of the built-in and its package
-            with open(os.path.join(FIRMWARE, "lib/pw_apps/src/pw_apps/Store.h")) as f:
-                self.assertIn('{"sports", "sports-screens"}', f.read())
+            with open(os.path.join(FIRMWARE, "lib/pw_apps/src/pw_apps/Package.h")) as f:
+                self.assertIn('{"sports", "sports-screens"', f.read())
         passed = native.board_check(out, board, order=build.order)
         self.assertEqual(1, len(passed))
         self.assertTrue(passed[0].startswith("sports-screens 1.0.0 (sdk 1.1"))

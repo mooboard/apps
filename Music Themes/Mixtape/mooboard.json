@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "mixtape",
+  "name": "Mixtape",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A cassette plays the song, its words written on the label.",
+  "category": "Music Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}

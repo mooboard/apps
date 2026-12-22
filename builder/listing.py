@@ -13,6 +13,9 @@ raw.githubusercontent.com at the listings tag, never from the board (the owner, 
   shot-1.png ...  2 or 3 stills, 1024 x 256 PNG, 100 KB at most each.
   history.json    what's new per version, newest first: [{"version": "1.1", "date": "YYYY-MM-DD", "notes": "..."}],
                   versions two numbers, the first the manifest's major.minor, notes 500 characters at most.
+A music look (Music Themes) has two files instead, look.png and history.json:
+  look.png        its frames as the firmware's simulator writes them with --export-themes, one LED a pixel: 128 x 32
+                  each, 8 columns at most, 15 a second, 300 frames and 96 KB at most.
 Python 3 standard library only.
 """
 import json
@@ -23,6 +26,9 @@ import zlib
 
 FOLDER = "listing"
 TOP = "listings.json"
+LOOKS = "Music Themes"
+LOOK = (128, 32)
+LOOK_COLUMNS, LOOK_FRAMES, LOOK_CAP = 8, 300, 96 * 1024   # the phone app's limits and the simulator's own cap
 NO_HOME = ("Ambiance", "Clock", "Faces")   # these install to their pickers with no Home tile
 ICON = 32
 LOOP_FRAMES = (2, 8)
@@ -175,6 +181,25 @@ def check_history(body, version, where):
     return rows
 
 
+def check_look(names, read, man, category, base, where):
+    """a look's row: its path, its frame count, and what's new"""
+    if names != ["history.json", "look.png"]:
+        raise Refused("%s: a look has look.png and history.json alone" % where)
+    body = read("look.png")
+    if len(body) > LOOK_CAP:
+        raise Refused("%s/look.png is over 96 KB" % where)
+    width, height = png_size(body, where + "/look.png")
+    if width % LOOK[0] or height % LOOK[1] or not width or not height:
+        raise Refused("%s/look.png is not frames of 128 x 32" % where)
+    if width // LOOK[0] > LOOK_COLUMNS:
+        raise Refused("%s/look.png is over 8 columns" % where)
+    frames = width // LOOK[0] * (height // LOOK[1])
+    if frames > LOOK_FRAMES:
+        raise Refused("%s/look.png is over 300 frames" % where)
+    return {"path": "%s/%s/%s/" % (category, os.path.basename(base), FOLDER), "look": frames,
+            "history": check_history(read("history.json"), man["version"], where + "/history.json")}
+
+
 def check(base, man, icon, category, where):
     """the listing's row for listings.json, or None when the app has no listing/ yet"""
     folder = os.path.join(base, FOLDER)
@@ -183,7 +208,8 @@ def check(base, man, icon, category, where):
     where = where + "/" + FOLDER
     names = sorted(n for n in os.listdir(folder) if not n.startswith("."))
     shots = [n for n in names if re.fullmatch(r"shot-[1-9]\.png", n)]
-    known = {"icon-loop.png", "icon-led.png", "clip.webp", "history.json"} | set(shots)
+    known = {"look.png", "history.json"} if category == LOOKS else \
+        {"icon-loop.png", "icon-led.png", "clip.webp", "history.json"} | set(shots)
     for name in names:
         if name not in known or os.path.islink(os.path.join(folder, name)):
             raise Refused("%s/%s is not part of a listing" % (where, name))
@@ -191,6 +217,8 @@ def check(base, man, icon, category, where):
     def read(name):
         with open(os.path.join(folder, name), "rb") as f:
             return f.read()
+    if category == LOOKS:
+        return check_look(names, read, man, category, base, where)
     for name in ("clip.webp", "history.json"):
         if name not in names:
             raise Refused("%s/%s is missing" % (where, name))

@@ -189,7 +189,10 @@ class RepoListingsTest(unittest.TestCase):
         for category, folder in build.find_apps(REPO):
             if not os.path.isdir(os.path.join(REPO, category, folder, listing.FOLDER)):
                 continue
-            package = build.load_app(REPO, category, folder)[2]
+            try:
+                package = build.load_app(REPO, category, folder)[2]
+            except build.Held:
+                continue
             names = zipfile.ZipFile(io.BytesIO(package)).namelist()
             self.assertFalse([n for n in names if n.startswith("listing")], (category, folder))
 

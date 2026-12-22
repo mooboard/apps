@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "bouncing-ball",
+  "name": "Bouncing ball",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A ball hops from word to word, for singing along.",
+  "category": "Music Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}

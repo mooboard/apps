@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "neon-sign",
+  "name": "Neon sign",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "The words light up like a neon sign on a brick wall.",
+  "category": "Music Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}

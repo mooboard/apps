@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "big-word",
+  "name": "One big word",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Each word fills the mooboard as it is sung.",
+  "category": "Music Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}
