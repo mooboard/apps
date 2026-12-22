@@ -16,7 +16,7 @@
      "deprecates": [], "removes": []},
     {"level": 4, "firmware": "0.4.0", "frozen": true,
      "adds": ["catalog.index2", "manifest.cores", "core.font", "manifest.format-3", "runtime.lua54", "engine.game-1",
-              "renderer.doom", "renderer.flightglance"],
+              "renderer.flightglance"],
      "deprecates": [], "removes": []},
     {"level": 5, "firmware": "0.4.1", "frozen": true,
      "adds": ["lua.sources", "lua.complications"],

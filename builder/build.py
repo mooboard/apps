@@ -80,11 +80,13 @@ CATALOG_USES = ("pong", "snake", "blocks", "maze", "aquarium", "lava", "aurora",
                 "dinorunner", "missiledefense", "minesweeper", "wordguess",   # app-lab's games and ambiances c3506
                 "waterfall", "cybercity", "synthwave", "dune",
                 "game",   # the game vm's abi 1 programs u653 + after the rest as the firmware's table has it c3741
-                "doom",   # the real doom engine after the game vm, renderer 62 c3870
-                "christmas",   # the Christmas ambiance after doom, renderer 63 u805 c6157
+                "doom",   # retired, renderer 62 stays taken (RETIRED_USES)
+                "christmas",   # the Christmas ambiance, renderer 63 u805 c6157
                 "limits",   # the Claude Code plan limits after christmas, renderer 64 u910 c7680
                 "dailybits")   # facts, jokes, word, quotes
 USES = ("prayer", "countdown", "sketch", "life", "plasma", "starfield", "fireplace") + CATALOG_USES   # the firmware's renderers (pw::AppRenderer), in its order
+# names whose place in that order stays, though no app may use them
+RETIRED_USES = ("doom",)
 SPEED = {"speed": ("choice", 3)}
 LEVEL = {"difficulty": ("choice", 3)}   # games, from DIFFICULTY_FIRMWARE
 LEVEL_COLORS = dict(LEVEL, colors=("choice", 2))
@@ -168,7 +170,7 @@ RENDERER_KEYS = {
     "synthwave": _row("card", {"speed": ("choice", 3), "palette": ("choice", 3)}),
     "dune": _row("card", COLOR_SPEED),
     "game": _row("card", LEVEL),   # every game program takes the difficulty choice alone
-    "doom": _row("card"),   # no settings, the pad or the wad's own demos c3875
+    "doom": _row("card"),   # retired, as the firmware's table keeps it
     "christmas": _row("card", {"scene": ("choice", 2)}),   # village or sleigh u805 c6157
     "limits": _row("card", needs=("clock",)),   # no settings, the computer's script sends its numbers u910 c7680
     "dailybits": _row("card", {kind: ("toggle", 0) for kind in ("facts", "jokes", "word", "quotes")}, needs=("clock",)),
@@ -187,8 +189,6 @@ USES_FIRMWARE = {"vfdstereo": (0, 3, 2), "microracer": (0, 3, 2), "pixelpinball"
 RUNTIME_FIRMWARE = "0.4.0-alpha.3"
 USES_FIRMWARE["game"] = RUNTIME_FIRMWARE
 RUNTIMES = {"game": "game", "lua54": "lua", "native1": "native1"}   # uses to index2's runtime + the legacy index lists none
-# the first firmware with doom c3870 + its pre-release keeps it out of the legacy index
-USES_FIRMWARE["doom"] = "0.4.0-alpha.4"
 USES_FIRMWARE["christmas"] = (0, 4, 4)   # the firmware that first draws the Christmas ambiance u805
 USES_FIRMWARE["limits"] = (0, 4, 4)   # the firmware that first draws Limits u910
 USES_FIRMWARE["dailybits"] = "0.4.7-alpha.1"   # the first 0.4.7 build
@@ -213,8 +213,7 @@ LIGHT_EVENTS = {"pong": ("missed", "scored"), "snake": ("crash", "full", "grow10
                 "pixelpinball": ("drain", "targets", "bumper"), "microrogue": ("hurt", "dead", "stairs", "chest"),
                 "spacelander": ("crash", "landed"), "dinorunner": ("crash", "score100"),
                 "missiledefense": ("cityLost", "lastCity", "waveCleared", "intercept"),
-                "minesweeper": ("mine", "cleared"), "wordguess": ("solved", "outOfGuesses", "miss"),
-                "doom": ("died", "hurt", "powerUp", "exit", "blast")}
+                "minesweeper": ("mine", "cleared"), "wordguess": ("solved", "outOfGuesses", "miss")}
 BOARDS = ("s3", "p4")
 BOARD_CAP = {"s3": 2 * 1024 * 1024, "p4": 8 * 1024 * 1024}
 ENTRY_CAP = 512 * 1024
@@ -301,11 +300,6 @@ REGULAR = 0o100644
 PNG = b"\x89PNG\r\n\x1a\n"
 PNG_KEEP = (b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND")
 P256_SPKI_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d03010703420004")
-
-
-class Skipped(Exception):
-    """an app the build leaves out with a note while the rest of the catalog builds + only DOOM, whose WAD chunks are
-    never in git (doom.py)"""
 
 
 class Held(Exception):
@@ -415,7 +409,9 @@ def check_manifest(body, category, folder):
     if "uses" not in man:
         raise Refused("%s: GIF apps come to the store later; give uses" % where)
     if man["uses"] not in USES:
-        raise Refused("%s: uses must be one of %s" % (where, ", ".join(USES)))
+        raise Refused("%s: uses must be one of %s" % (where, ", ".join(u for u in USES if u not in RETIRED_USES)))
+    if man["uses"] in RETIRED_USES:
+        raise Refused("%s: %s left the firmware" % (where, man["uses"]))
     if "minFirmware" in man and (not isinstance(man["minFirmware"], str)
                                  or not FIRMWARE.fullmatch(man["minFirmware"])):
         raise Refused("%s: minFirmware must be X.Y.Z, X.Y.Z-alpha.N, or X.Y.Z-beta.N" % where)
@@ -841,19 +837,6 @@ def check_game(data, where):
         raise Refused(where + ": " + str(e)) from e
 
 
-def check_doom(data, where):
-    """DOOM carries the shareware WAD as data/wad-0.bin to wad-3.bin and the engine's tables as data/tables.bin
-    (firmware c8806) + without the chunks or with any other WAD or tables the build skips it with a note and builds the
-    rest c3874"""
-    import doom
-    if not any(name in data for name in doom.CHUNKS):
-        raise Skipped("%s: data/ has no WAD chunks, %s" % (where, doom.HOW))
-    try:
-        doom.unpack(data)
-    except ValueError as e:
-        raise Skipped("%s: %s, %s" % (where, e, doom.HOW)) from e
-
-
 LIST_CAP = 64 * 1024
 USES_CHECKS = {"prayer": check_prayer, "countdown": check_no_data("countdown"), "sketch": check_no_data("sketch")}
 # the live renders u487 + their settings live on the board too
@@ -863,7 +846,7 @@ USES_CHECKS.update({uses: check_no_data(uses) for uses in CATALOG_USES})
 USES_CHECKS.update({uses: check_list for uses in ("word", "quotes", "facts", "jokes")})   # u532 e7
 USES_CHECKS.update({"word": check_words, "quotes": check_quotes})   # c2948
 USES_CHECKS.update({"facts": check_facts, "jokes": check_jokes})   # c3135
-USES_CHECKS.update({"game": check_game, "doom": check_doom})   # u653 c3874
+USES_CHECKS.update({"game": check_game})   # u653 c3874
 BIT_KINDS = ("facts", "jokes", "word", "quotes")   # Daily Bits' lists, data/<kind>.json
 
 
@@ -1010,13 +993,7 @@ def load_app(root, category, folder, floor=None, native=None):
         words = read_words(_read(os.path.join(base, WORDS_FILE)), where)
     icon = _read(os.path.join(base, "icon.png"))
     check_icon(icon, where + "/icon.png")
-    try:
-        data = read_data(os.path.join(base, "data"), where) if os.path.isdir(os.path.join(base, "data")) else {}
-    except Refused as refused:
-        if man["uses"] != "doom":
-            raise
-        import doom
-        raise Skipped("%s, %s" % (refused, doom.HOW)) from refused
+    data = read_data(os.path.join(base, "data"), where) if os.path.isdir(os.path.join(base, "data")) else {}
     if 2 + len(data) > MAX_ENTRIES:
         raise Refused("%s has more than %d entries" % (where, MAX_ENTRIES))
     USES_CHECKS[man["uses"]](data, where)
@@ -1330,9 +1307,6 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
     for category, folder in find_apps(root):
         try:
             man, icon, package, boards, count, words = load_app(root, category, folder, floor, native)
-        except Skipped as skipped:
-            say("skipped %s" % skipped)
-            continue
         except Held as held:
             if key:
                 raise Refused("%s/%s is held: pack it before a signed build" % (category, folder))
@@ -1458,8 +1432,6 @@ def listings_rows(root):
     for category, folder in find_apps(root):
         try:
             man, icon = load_app(root, category, folder)[:2]
-        except Skipped:
-            continue
         except Held as held:
             man, icon = held.man, held.icon
         shown = listing.check(os.path.join(root, category, folder), man, icon, category, "%s/%s" % (category, folder))

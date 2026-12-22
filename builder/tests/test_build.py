@@ -735,12 +735,8 @@ class TheRepo(unittest.TestCase):
     def test_this_repo_builds_and_fits_the_s3(self):
         out = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, out)
-        notes = []
-        build.build(REPO, out, generated=GENERATED, say=notes.append)
+        build.build(REPO, out, generated=GENERATED)
         index = json.loads(read(os.path.join(out, "index.json")))
-        # only DOOM skips, and only without its WAD chunks, which never go in git
-        skipped = [n for n in notes if n.startswith("skipped ")]
-        self.assertTrue(all(n.startswith("skipped Games/DOOM: ") for n in skipped), skipped)
         # every app folder in the repo in categories.txt's order and a to z by folder + read from the folders so a branch
         # that adds an app adds nothing here + index.json only what older boards run
         want, want2 = [], []
@@ -753,8 +749,6 @@ class TheRepo(unittest.TestCase):
                     # a format 3 app runs its own Lua and the index calls that lua54 + a format 4 app is native1 code
                     man.setdefault("uses", "native1" if man.get("format") == 4 else "lua54")
                     if "part" in man:   # a native part of a built-in app is in index2's parts, never its apps
-                        continue
-                    if skipped and man["uses"] == "doom":
                         continue
                     want2.append((man["id"], man["name"], category, man["uses"]))
                     if build.in_legacy_index(man):
@@ -956,164 +950,31 @@ class Floor(unittest.TestCase):
         self.assertEqual(sorted(n for n in notes if n.startswith("floor: ")), sorted(changed))
 
 
-class Doom(unittest.TestCase):
-    """0.4.0-alpha.4's doom renderer c3870 + its package is the shareware WAD's four chunks, never in git, so a build
-    without them or with any other WAD skips DOOM with a note and builds the rest c3874 + from 0.4.5 the engine's
-    start-up tables ride beside them as data/tables.bin, which is in git and checked by its sha256 (firmware c8806)"""
+class NoDoom(unittest.TestCase):
+    """DOOM left the store and the firmware in 0.5.0 (the owner, 2026-12-22) + its renderer number stays taken"""
 
-    def setUp(self):
-        import doom
-        self.doom = doom
-        # a stand-in WAD, incompressible so its envelope takes four chunks, and the checks' size and sha256 its own
-        self.raw = __import__("random").Random(1).randbytes(3 * doom.CHUNK_MAX + 1000)
-        for name, value in (("WAD_SIZE", len(self.raw)), ("WAD_SHA256", hashlib.sha256(self.raw).hexdigest())):
-            patcher = unittest.mock.patch.object(doom, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.tables = read(os.path.join(REPO, "Games", "DOOM", "data", doom.TABLES))
+    def test_its_number_stays_so_no_later_renderer_moves(self):
+        at = build.USES.index("doom")
+        self.assertEqual(("game", "doom", "christmas", "limits", "dailybits"), build.USES[at - 1:at + 4])
+        self.assertIn("doom", build.RENDERER_KEYS)   # the firmware's table has the slot too
+        self.assertEqual(("doom",), build.RETIRED_USES)
 
-    def data(self):
-        """data/ as a build with the WAD has it: the four chunks and the committed tables"""
-        return dict(self.doom.chunks(self.raw), **{self.doom.TABLES: self.tables})
-
-    @staticmethod
-    def man(**changes):
-        return manifest(**dict(dict(id="doom", name="DOOM", category="Games", uses="doom", boards=["s3"],
-                                    description="The real DOOM engine and its shareware episode.",
-                                    minFirmware="0.4.0-alpha.4"), **changes))
-
-    def tree(self, data):
+    def test_no_app_uses_it(self):
         tree = Tree(self)
-        tree.app("Games", "DOOM", self.man(), data)
-        return tree
+        tree.app("Games", "Hell", manifest(id="hell", name="Hell", category="Games", uses="doom", boards=["s3"],
+                                           minFirmware="0.4.8"), {})
+        with self.assertRaisesRegex(build.Refused, "doom left the firmware"):
+            tree.build()
 
-    def built(self, data):
-        notes = []
-        tree = self.tree(data)
-        out = tree.build(say=notes.append)
-        ids = [a["id"] for a in json.loads(read(os.path.join(out, "index2.json")))["apps"]]
-        return out, ids, [n for n in notes if n.startswith("skipped ")]
+    def test_the_repo_has_none_and_nothing_is_left_out(self):
+        self.assertFalse(os.path.exists(os.path.join(REPO, "Games", "DOOM", "mooboard.json")))
+        self.assertFalse(hasattr(build, "Skipped"))
+        self.assertNotIn("doom", build.LIGHT_EVENTS)
 
-    def test_the_script_checks_the_wad_and_cuts_four_chunks(self):
-        parts = self.doom.chunks(self.raw)
-        self.assertEqual(tuple(parts), self.doom.CHUNKS)
-        self.assertTrue(all(0 < len(p) <= build.ENTRY_CAP for p in parts.values()))
-        self.assertEqual(parts["wad-0.bin"][:4], b"MBW1")
-        self.assertEqual(self.doom.unpack(dict(parts, **{"tables.bin": self.tables})), self.raw)
-        for raw in (self.raw[:-1], self.raw[:-1] + b"x", b""):
-            with self.assertRaisesRegex(ValueError, "not the DOOM v1.9 shareware"):
-                self.doom.chunks(raw)
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder)
-        wad, out = os.path.join(folder, "DOOM1.WAD"), os.path.join(folder, "data")
-        with open(wad, "wb") as f:
-            f.write(self.raw)
-        os.makedirs(out)
-        with open(os.path.join(out, "wad-7.bin"), "wb") as f:
-            f.write(b"stale")
-        with unittest.mock.patch("sys.stdout", io.StringIO()):
-            self.assertEqual(self.doom.main([wad, "--out", out]), 0)
-        self.assertEqual(sorted(os.listdir(out)), list(self.doom.CHUNKS))
-        with open(wad, "ab") as f:
-            f.write(b"x")
-        with unittest.mock.patch("sys.stderr", io.StringIO()) as err:
-            self.assertEqual(self.doom.main([wad, "--out", out]), 1)
-        self.assertIn("not the DOOM v1.9 shareware", err.getvalue())
-
-    def test_the_chunks_build_doom_into_index2_alone(self):
-        out, ids, skipped = self.built(self.data())
-        self.assertEqual((ids, skipped), (["prayer", "doom"], []))
-        row = json.loads(read(os.path.join(out, "index2.json")))["apps"][1]
-        self.assertEqual((row["uses"], row["minFirmware"], row["boards"]), ("doom", "0.4.0-alpha.4", ["s3"]))
-        self.assertNotIn("runtime", row)
-        self.assertEqual([a["id"] for a in json.loads(read(os.path.join(out, "index.json")))["apps"]], ["prayer"])
-        package = zipfile.ZipFile(os.path.join(out, row["file"]))
-        self.assertEqual(package.namelist(),
-                         ["mooboard.json", "icon.png", "data/tables.bin"] + ["data/" + n for n in self.doom.CHUNKS])
-        self.assertEqual(package.read("data/tables.bin"), self.tables)
-        self.assertNotIn("settings", json.loads(package.read("mooboard.json")))
-        self.assertEqual(row["size"], os.path.getsize(os.path.join(out, row["file"])))
-
-    def test_without_chunks_doom_skips_with_a_note_and_the_rest_builds(self):
-        for data in ({}, {"tables.bin": self.tables}):   # the public repo holds the tables alone
-            with self.subTest(sorted(data)):
-                out, ids, skipped = self.built(data)
-                self.assertEqual(ids, ["prayer"])
-                self.assertEqual(skipped, ["skipped Games/DOOM: data/ has no WAD chunks, " + self.doom.HOW])
-                self.assertFalse([n for n in os.listdir(out) if n.startswith("doom-")])
-
-    def test_wrong_chunks_skip_doom_never_half_a_package(self):
-        good = self.data()
-        body = b"".join(good[n] for n in self.doom.CHUNKS)
-        cut = lambda b: dict(zip(self.doom.CHUNKS, (b[:build.ENTRY_CAP], b[build.ENTRY_CAP:2 * build.ENTRY_CAP],
-                                                    b[2 * build.ENTRY_CAP:3 * build.ENTRY_CAP],
-                                                    b[3 * build.ENTRY_CAP:])), **{"tables.bin": self.tables})
-        raw_tables = zlib.decompress(self.tables[8:])
-        other_tables = raw_tables[:100] + bytes([raw_tables[100] ^ 1]) + raw_tables[101:]
-        other = __import__("random").Random(2).randbytes(len(self.raw))
-        cases = {
-            "three chunks": ({k: v for k, v in good.items() if k != "wad-3.bin"}, "wad-3.bin and tables.bin alone"),
-            "an extra file": (dict(good, **{"wad-4.bin": b"x"}), "wad-3.bin and tables.bin alone"),
-            "no tables": ({k: v for k, v in good.items() if k != "tables.bin"}, "wad-3.bin and tables.bin alone"),
-            "tables not MBT1": (dict(good, **{"tables.bin": b"MBT2" + self.tables[4:]}), "does not open with MBT1"),
-            "other tables": (dict(good, **{"tables.bin": b"MBT1" + self.tables[4:8] + zlib.compress(other_tables)}),
-                             "not the engine's tables"),
-            "tables cut short": (dict(good, **{"tables.bin": self.tables[:-6]}), "tables.bin"),
-            "tables run on": (dict(good, **{"tables.bin": self.tables + b"x"}), "runs on past its tables"),
-            "no envelope": (cut(b"MBW2" + body[4:]), "MBW1 envelope"),
-            "another length": (cut(body[:4] + struct.pack("<I", len(self.raw) + 1) + body[8:]), "bytes, not"),
-            "cut short": (cut(body[:-10]), "cut short"),
-            "a wrong crc": (cut(body[:8] + b"\0\0\0\0" + body[12:]), "CRC-32"),
-            "another wad": (cut(b"MBW1" + struct.pack("<II", len(other), zlib.crc32(other)) + zlib.compress(other)),
-                            "not the DOOM v1.9 shareware"),
-            "a big chunk": (dict(good, **{"wad-3.bin": bytes(build.ENTRY_CAP + 1)}), "over 512 KB"),
-        }
-        for case, (data, why) in cases.items():
-            with self.subTest(case):
-                out, ids, skipped = self.built(data)
-                self.assertEqual(ids, ["prayer"])
-                self.assertEqual(len(skipped), 1)
-                self.assertTrue(skipped[0].startswith("skipped Games/DOOM"), skipped)
-                self.assertIn(why, skipped[0])
-                self.assertTrue(skipped[0].endswith(self.doom.HOW))
-                self.assertFalse([n for n in os.listdir(out) if n.startswith("doom-")])
-
-    def test_doom_needs_alpha4_and_takes_no_settings(self):
-        data = self.data()
-        for man, why in ((self.man(minFirmware="0.4.0-alpha.3"), "minFirmware 0.4.0-alpha.4"),
-                         (self.man(settings=[{"key": "speed", "type": "choice", "label": "Speed", "default": "Normal",
-                                              "options": ["Slow", "Normal", "Fast"]}]), "takes no choice setting")):
-            tree = Tree(self)
-            tree.app("Games", "DOOM", man, data)
-            with self.subTest(why), self.assertRaisesRegex(build.Refused, why):
-                tree.build()
-
-    def test_the_repo_ignores_the_wad(self):
+    def test_the_repo_ignores_a_wad_left_in_a_checkout(self):
         for path in ("Games/DOOM/data/wad-0.bin", "Games/DOOM/DOOM1.WAD", "doom1.wad"):
             with self.subTest(path):
                 self.assertEqual(subprocess.run(["git", "-C", REPO, "check-ignore", "-q", path]).returncode, 0)
-        # the engine's tables are its own, from its GPL source, and in git
-        tables = subprocess.run(["git", "-C", REPO, "check-ignore", "-q", "Games/DOOM/data/tables.bin"])
-        self.assertEqual(tables.returncode, 1)
-
-    def test_the_script_writes_the_tables_and_checks_them(self):
-        raw = zlib.decompress(self.tables[8:])
-        self.assertEqual(len(raw), self.doom.TABLES_SIZE)
-        self.assertEqual(self.doom.unpack_tables(self.tables), raw)
-        self.assertEqual(self.doom.tables_file(raw), self.tables)   # the committed file is the script's own
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder)
-        source, out = os.path.join(folder, "doom-tables.raw"), os.path.join(folder, "data")
-        with open(source, "wb") as f:
-            f.write(raw)
-        with unittest.mock.patch("sys.stdout", io.StringIO()):
-            self.assertEqual(self.doom.main(["--tables", source, "--out", out]), 0)
-        self.assertEqual(read(os.path.join(out, "tables.bin")), self.tables)
-        with open(source, "ab") as f:
-            f.write(b"x")
-        with unittest.mock.patch("sys.stderr", io.StringIO()) as err:
-            self.assertEqual(self.doom.main(["--tables", source, "--out", out]), 1)
-        self.assertIn("not the engine's tables", err.getvalue())
 
 
 class LedSlice(unittest.TestCase):
@@ -1324,9 +1185,8 @@ class Lights(unittest.TestCase):
         self.assertEqual(build.LIGHT_LOOKS, game.LOOKS)
         self.assertEqual(build.LIGHT_LOOKS, ("hit", "powerUp", "explosion", "levelClear", "death", "gameOver"))
         self.assertTrue(set(build.LIGHT_EVENTS) <= set(build.CATALOG_USES))
-        self.assertEqual(len(build.LIGHT_EVENTS), 17)
+        self.assertEqual(len(build.LIGHT_EVENTS), 16)
         self.assertEqual(build.LIGHT_EVENTS["microrogue"], ("hurt", "dead", "stairs", "chest"))
-        self.assertEqual(build.LIGHT_EVENTS["doom"], ("died", "hurt", "powerUp", "exit", "blast"))
         self.assertTrue(all(1 <= len(e) <= 15 and e.isalnum() for v in build.LIGHT_EVENTS.values() for e in v))
 
     def test_the_repos_games_light_their_moments(self):
@@ -1341,8 +1201,7 @@ class Lights(unittest.TestCase):
                 if man["uses"] == "life":
                     self.assertNotIn("lights", man)
                     continue
-                # DOOM 1.2.1 keeps its wad in flash with a card in (0.4.8) + difficulty needs 0.4.7
-                self.assertEqual(man["minFirmware"], "0.4.8" if man["uses"] == "doom" else "0.4.7-alpha.2")
+                self.assertEqual(man["minFirmware"], "0.4.7-alpha.2")   # difficulty
                 if man["uses"] == "game":
                     self.assertNotIn("lights", man)
                     src = json.loads(read(os.path.join(REPO, "Games", folder, "data", "game.json")))
