@@ -206,7 +206,6 @@ the board's order. Each renderer raises only these events:
 | `missiledefense` | `cityLost`, `lastCity`, `waveCleared`, `intercept` |
 | `minesweeper` | `mine`, `cleared` |
 | `wordguess` | `solved`, `outOfGuesses`, `miss` |
-| `doom` | `died`, `hurt`, `powerUp`, `exit`, `blast` |
 
 A game program (`"uses": "game"`) cues from its code and takes no `"lights"`.
 

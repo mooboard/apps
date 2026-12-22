@@ -307,8 +307,8 @@ class SportsPackageTest(unittest.TestCase):
         self.assertNotIn("sports-screens", [r["id"] for r in index2["apps"]])
         self.assertEqual([("sports-screens", "sports")], [(r["id"], r["part"]) for r in index2["parts"]])
         if firmware:   # the firmware's own pairing of the built-in and its package
-            with open(os.path.join(FIRMWARE, "lib/pw_apps/src/pw_apps/Store.h")) as f:
-                self.assertIn('{"sports", "sports-screens"}', f.read())
+            with open(os.path.join(FIRMWARE, "lib/pw_apps/src/pw_apps/Package.h")) as f:
+                self.assertIn('{"sports", "sports-screens"', f.read())
         passed = native.board_check(out, board, order=build.order)
         self.assertEqual(1, len(passed))
         self.assertTrue(passed[0].startswith("sports-screens 1.0.0 (sdk 1.1"))

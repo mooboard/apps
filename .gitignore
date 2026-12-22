@@ -1,5 +1,5 @@
 dist/
 __pycache__/
-# the DOOM WAD and its chunks never go in this public repo (builder/doom.py) + its tables.bin is the engine's own
+# a DOOM WAD or its chunks left in an old checkout never go in this public repo
 *.[Ww][Aa][Dd]
 Games/DOOM/data/wad-*.bin
