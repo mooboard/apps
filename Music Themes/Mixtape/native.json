@@ -1,4 +1,5 @@
 {
   "source": "native-apps/mixtape",
-  "held": true
+  "firmware": "dca5fabb4ac33510766e8aba7119a6ae61f754cc",
+  "sha256": "f8afe03e62d2e5b4c13f1bcb703097381cc3fd1de29ce0c1b1f8588cf2a8d9ce"
 }

@@ -1,4 +1,5 @@
 {
   "source": "native-apps/big-word",
-  "held": true
+  "firmware": "dca5fabb4ac33510766e8aba7119a6ae61f754cc",
+  "sha256": "660edd9a4aa79381206fa7f8bf7f95a58bef1adb3b1cb069d336f92864e62b00"
 }

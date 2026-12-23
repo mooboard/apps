@@ -1,4 +1,5 @@
 {
   "source": "native-apps/flip-board",
-  "held": true
+  "firmware": "dca5fabb4ac33510766e8aba7119a6ae61f754cc",
+  "sha256": "b2e30a0d188c02c04255fb7ba74f24dfda2913189ddcecef68e639e6a27b9de3"
 }
