@@ -1,0 +1,28 @@
+{
+  "format": 4,
+  "id": "aquarium",
+  "name": "Aquarium",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "Fish, bubbles, and swaying weeds.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "fish",
+      "type": "choice",
+      "label": "Fish",
+      "default": "Some",
+      "options": [
+        "Few",
+        "Some",
+        "Many"
+      ]
+    }
+  ]
+}

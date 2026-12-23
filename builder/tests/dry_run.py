@@ -2,7 +2,7 @@
 
   python3 builder/tests/dry_run.py --firmware FIRMWARE_REPO --out DIR [--floor VERSION] [--no-tests]
 
-Copies the repo's committed files to DIR/repo, makes a native key and a catalog key in DIR/keys, trusts that native key
+FIRMWARE_REPO is on the commit in faces-firmware.txt, and holds the ones native.json names. Copies the repo's committed files to DIR/repo, makes a native key and a catalog key in DIR/keys, trusts that native key
 in the copy alone, packs every held app from the firmware repo, builds and signs DIR/repo/dist, checks it as a board's
 install does, and runs the builder's tests there.
 """
@@ -45,19 +45,18 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write(text.replace("else [STORE_KEY]", 'else [bytes.fromhex("%s"), STORE_KEY]' % trusted))
     held = []
-    for category in sorted(os.listdir(root)):
-        for folder in sorted(os.listdir(os.path.join(root, category))) if os.path.isdir(os.path.join(root, category)) else []:
-            record = os.path.join(root, category, folder, "native.json")
-            if os.path.isfile(record):
-                with open(record, encoding="utf-8") as f:
-                    if json.load(f).get("held"):
-                        held.append("%s/%s" % (category, folder))
+    for folder, _, names in sorted(os.walk(root)):
+        if "native.json" in names:
+            with open(os.path.join(folder, "native.json"), encoding="utf-8") as f:
+                if json.load(f).get("held"):
+                    held.append(os.path.relpath(folder, root))
     if held:
         run(sys.executable, "builder/native.py", "pack", *held, "--firmware", os.path.abspath(args.firmware), "--key",
             os.path.join(keys, "native.pem"), cwd=root)
     dist = os.path.join(root, "dist")
     run(sys.executable, "builder/build.py", "--out", dist, "--key", os.path.join(keys, "catalog.pem"),
-        *(["--floor", args.floor] if args.floor else []), cwd=root)
+        *(["--floor", args.floor] if args.floor else []), cwd=root,
+        env=dict(os.environ, PW_FIRMWARE=os.path.abspath(args.firmware)))   # the clock faces are made again from it
     run(sys.executable, "builder/native.py", "boardcheck", dist, cwd=root)
     if not args.no_tests:
         run(sys.executable, "-m", "unittest", "discover", "-s", "builder/tests", cwd=root,

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Updates to the music looks, each on its own: prepared from a firmware commit, picked for a release, and taken back.
+"""Updates to the music and calendar looks, each on its own: prepared from a firmware commit, picked for a release, and taken back.
 
   looks.py prep neon-sign --firmware-git REPO --commit SHA --picture look.png [--notes TEXT] [--date YYYY-MM-DD]
-      writes Music Themes/<Name>/ from the firmware's native-apps/<id> at that commit: its name, version, words, and icon,
-      the simulator's look.png, and native.json with that commit and "held". A new name moves the folder
+                     [--least VERSION]
+      writes Music Themes/<Name>/, or Calendar Themes/<Name>/ as its package.json says, from the firmware's native-apps/<id> at that commit: its name, version, words, and icon,
+      the simulator's look.png, and native.json with that commit and "held". A new name moves the folder. --least 0.5.0-alpha.2 keeps it to boards
+      that read index3.json
   looks.py pick night-drive neon-sign --from BRANCH
       takes those looks from a branch where they are prepared, and leaves every other one as it is here
   looks.py back neon-sign --to COMMIT
@@ -28,7 +30,7 @@ import build  # noqa: E402
 import listing  # noqa: E402
 import native  # noqa: E402
 
-FOLDER = build.THEMES
+WHERE = {build.THEMES: ("music", "Media"), build.CALENDARS: ("calendar", "Calendar")}   # what a look is, and the app's page for it
 
 
 def git(repo, *args, binary=False):
@@ -49,38 +51,39 @@ def dump(value):
 
 
 def looks(root):
-    """each look's folder name by its id"""
-    top, out = os.path.join(root, FOLDER), {}
-    for folder in sorted(os.listdir(top)) if os.path.isdir(top) else []:
-        path = os.path.join(top, folder, "mooboard.json")
-        if os.path.isfile(path):
-            out[json.loads(build._read(path))["id"]] = folder
+    """each look's folder by its id, as "Music Themes/Neon Glow\""""
+    out = {}
+    for top in build.LOOKS:
+        for folder in sorted(os.listdir(os.path.join(root, top))) if os.path.isdir(os.path.join(root, top)) else []:
+            path = os.path.join(root, top, folder, "mooboard.json")
+            if os.path.isfile(path):
+                out[json.loads(build._read(path))["id"]] = "%s/%s" % (top, folder)
     return out
 
 
 def settle(root):
     """a Mac may keep a folder's old letter case after a switch of branches: each look's folder gets its own name again"""
-    top = os.path.join(root, FOLDER)
-    for folder in looks(root).values():
-        name = manifest(root, folder)["name"]
+    for place in looks(root).values():
+        top, folder = place.split("/")
+        name = manifest(root, place)["name"]
         if name != folder and name.lower() == folder.lower():
-            os.rename(os.path.join(top, folder), os.path.join(top, folder + ".tmp"))
-            os.rename(os.path.join(top, folder + ".tmp"), os.path.join(top, name))
+            os.rename(os.path.join(root, place), os.path.join(root, place + ".tmp"))
+            os.rename(os.path.join(root, place + ".tmp"), os.path.join(root, top, name))
 
 
-def manifest(root, folder):
-    return json.loads(build._read(os.path.join(root, FOLDER, folder, "mooboard.json")))
+def manifest(root, place):
+    return json.loads(build._read(os.path.join(root, place, "mooboard.json")))
 
 
 def replace(root, old, new, files):
-    """the look's folder is these files and no others, under its new name, staged + git on a Mac passes over a rename that
+    """the look's folder is these files and no others, in its new place, staged + git on a Mac passes over a rename that
     changes letter case alone, so the old one leaves the index first"""
     if old is not None:
-        shutil.rmtree(os.path.join(root, FOLDER, old))
-        git(root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", "%s/%s" % (FOLDER, old), "%s/%s" % (FOLDER, new))
+        shutil.rmtree(os.path.join(root, old))
+        git(root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", old, new)
     for path, body in files.items():
-        write(os.path.join(root, FOLDER, new, path), body)
-    git(root, "add", "--", "%s/%s" % (FOLDER, new))
+        write(os.path.join(root, new, path), body)
+    git(root, "add", "--", new)
 
 
 def write_listings(root):
@@ -88,7 +91,7 @@ def write_listings(root):
 
 
 def readme(man):
-    return "# %s\n\n%s\n\nA music theme. Pick it in the mooboard app, on Media.\n" % (man["name"], man["description"])
+    return "# %s\n\n%s\n\nA %s theme. Pick it in the mooboard app, on %s.\n" % ((man["name"], man["description"]) + WHERE[man["category"]])
 
 
 def history(old, version, date, notes):
@@ -101,25 +104,25 @@ def history(old, version, date, notes):
     return [{"version": short, "date": date, "notes": notes or "First release."}] + old
 
 
-def prep(root, app_id, repo, commit, picture, notes=None, date=None):
+def prep(root, app_id, repo, commit, picture, notes=None, date=None, least=None):
     sha = git(repo, "rev-parse", commit + "^{commit}").strip()
     source = "native-apps/" + app_id
     spec = json.loads(git(repo, "show", "%s:%s/package.json" % (sha, source)))
-    if spec["id"] != app_id or spec["category"] != FOLDER:
+    if spec["id"] != app_id or spec["category"] not in build.LOOKS:
         raise build.Refused("%s at %s is no look" % (source, sha[:9]))
     had = looks(root).get(app_id)
     old = []
     if had is not None:
         now = manifest(root, had)
-        record = json.loads(build._read(os.path.join(root, FOLDER, had, native.RECORD)))
+        record = json.loads(build._read(os.path.join(root, had, native.RECORD)))
         higher = build.order(spec["version"]) > build.order(now["version"])
         if not higher and not (record.get("held") and spec["version"] == now["version"]):
             raise build.Refused("%s is %s there, not above the %s here" % (app_id, spec["version"], now["version"]))
-        old = json.loads(build._read(os.path.join(root, FOLDER, had, "listing", "history.json")))
+        old = json.loads(build._read(os.path.join(root, had, "listing", "history.json")))
     man = {"format": 4, "id": app_id, "name": spec["name"], "version": spec["version"], "by": spec["by"],
-           "description": spec["description"], "category": FOLDER, "runtime": native.RUNTIME, "arch": "esp32s3",
-           "minFirmware": spec["minFirmware"], "boards": ["s3"]}
-    replace(root, had, spec["name"], {
+           "description": spec["description"], "category": spec["category"], "runtime": native.RUNTIME, "arch": "esp32s3",
+           "minFirmware": least or spec["minFirmware"], "boards": ["s3"]}
+    replace(root, had, "%s/%s" % (spec["category"], spec["name"]), {
         "mooboard.json": dump(man), "README.md": readme(man),
         "icon.png": git(repo, "show", "%s:%s/icon.png" % (sha, source), binary=True),
         native.RECORD: dump({"source": source, "firmware": sha, "held": True}),
@@ -129,18 +132,17 @@ def prep(root, app_id, repo, commit, picture, notes=None, date=None):
     return "%s: %s %s from %s" % (app_id, man["name"], man["version"], sha[:9])
 
 
-def tree(root, ref, folder):
+def tree(root, ref, place):
     """a look's files at `ref`"""
-    where = "%s/%s" % (FOLDER, folder)
-    names = git(root, "ls-tree", "-r", "-z", "--name-only", ref, "--", where).split("\0")
-    return {name[len(where) + 1:]: git(root, "show", "%s:%s" % (ref, name), binary=True) for name in names if name}
+    names = git(root, "ls-tree", "-r", "-z", "--name-only", ref, "--", place).split("\0")
+    return {name[len(place) + 1:]: git(root, "show", "%s:%s" % (ref, name), binary=True) for name in names if name}
 
 
 def looks_at(root, ref):
     out = {}
-    for name in git(root, "ls-tree", "-z", "--name-only", ref, "--", FOLDER + "/").split("\0"):
-        if name:
-            out[json.loads(git(root, "show", "%s:%s/mooboard.json" % (ref, name)))["id"]] = name[len(FOLDER) + 1:]
+    for place in git(root, "ls-tree", "-z", "--name-only", ref, "--", *(top + "/" for top in build.LOOKS)).split("\0"):
+        if place:
+            out[json.loads(git(root, "show", "%s:%s/mooboard.json" % (ref, place)))["id"]] = place
     return out
 
 
@@ -168,7 +170,7 @@ def back(root, app_id, ref):
     major, minor, fix = (int(n) for n in now["version"].split("."))
     old = json.loads(files["listing/history.json"])
     if [major, minor] != [int(n) for n in old[0]["version"].split(".")]:   # what's new starts at the version it has
-        old = json.loads(build._read(os.path.join(root, FOLDER, here, "listing", "history.json")))
+        old = json.loads(build._read(os.path.join(root, here, "listing", "history.json")))
     was = record.get("was", man["version"])   # what the source calls itself, were it taken back twice
     man["version"] = "%d.%d.%d" % (major, minor, fix + 1)
     files.pop(native.CODE, None)
@@ -234,6 +236,7 @@ def main(argv=None):
     p.add_argument("--picture", required=True)
     p.add_argument("--notes")
     p.add_argument("--date")
+    p.add_argument("--least", help="a minFirmware above the package's own")
     k = sub.add_parser("pick")
     k.add_argument("ids", nargs="+")
     k.add_argument("--from", dest="ref", required=True)
@@ -249,7 +252,7 @@ def main(argv=None):
         if args.cmd != "same":
             settle(ROOT)
         if args.cmd == "prep":
-            said = [prep(ROOT, args.id, args.firmware_git, args.commit, args.picture, args.notes, args.date)]
+            said = [prep(ROOT, args.id, args.firmware_git, args.commit, args.picture, args.notes, args.date, args.least)]
         elif args.cmd == "pick":
             said = pick(ROOT, args.ids, args.ref)
         elif args.cmd == "back":

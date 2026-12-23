@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "clay",
+  "name": "Clay",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Four soft clay numbers that bob and hop.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

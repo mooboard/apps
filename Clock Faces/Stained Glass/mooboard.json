@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "stained-glass",
+  "name": "Stained Glass",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Gold numbers in a window of colored glass, with sunlight moving behind it.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

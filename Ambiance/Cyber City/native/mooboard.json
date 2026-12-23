@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "cyber-city",
+  "name": "Cyber City",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "A rainy neon city at night.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "rain",
+      "type": "choice",
+      "label": "Rain",
+      "default": "Drizzle",
+      "options": [
+        "Off",
+        "Drizzle",
+        "Downpour"
+      ]
+    },
+    {
+      "key": "palette",
+      "type": "choice",
+      "label": "Colors",
+      "default": "Neon",
+      "options": [
+        "Neon",
+        "Violet",
+        "Amber"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "format": 4,
+  "id": "life",
+  "name": "Game of Life",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "Conway's Game of Life on your board.",
+  "category": "Games",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "speed",
+      "type": "choice",
+      "label": "Speed",
+      "default": "Normal",
+      "options": [
+        "Slow",
+        "Normal",
+        "Fast"
+      ]
+    },
+    {
+      "key": "palette",
+      "type": "choice",
+      "label": "Colors",
+      "default": "Mint",
+      "options": [
+        "Mint",
+        "Ember",
+        "Rainbow",
+        "White"
+      ]
+    },
+    {
+      "key": "density",
+      "type": "choice",
+      "label": "Density",
+      "default": "Medium",
+      "options": [
+        "Sparse",
+        "Medium",
+        "Dense"
+      ]
+    },
+    {
+      "key": "reseed",
+      "type": "toggle",
+      "label": "Start over when settled",
+      "default": true
+    }
+  ]
+}

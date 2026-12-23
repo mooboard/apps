@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import unittest.mock as mock
 
@@ -68,14 +69,14 @@ class LooksToolTest(NativeCase):
         with open(full, "wb") as f:
             f.write(body if isinstance(body, bytes) else body.encode())
 
-    def release(self, **versions):
+    def release(self, category=build.THEMES, sdk="1.3", **versions):
         for app_id, (name, version) in versions.items():
             self.fw("native-apps/%s/package.json" % app_id, json.dumps({
                 "id": app_id, "name": name, "version": version, "by": "mooboard", "description": "Words of %s." % name,
-                "category": build.THEMES, "minFirmware": "0.5.0", "sdk": "1.3", "sources": []}))
+                "category": category, "minFirmware": "0.5.0", "sdk": sdk, "sources": []}))
             self.fw("native-apps/%s/icon.png" % app_id, png())
         self.fw("native-apps/kit/kit.h", "")
-        self.fw("lib/pw_native/pw.h", "")
+        self.fw("lib/pw_native/src/pw_native/Sdk.h", "#define PW_SDK_MAJOR 1\n#define PW_SDK_MINOR 3\n")
         git(self.firmware, "add", "-A")
         git(self.firmware, "commit", "-q", "--allow-empty", "-m", "x")
         return git(self.firmware, "rev-parse", "HEAD")
@@ -204,6 +205,37 @@ class LooksToolTest(NativeCase):
         stacks = [native.parse(read(os.path.join(self.root, build.THEMES, f, "app.mbnp")))["stack"] for f in ("Neon glow", "Wave ride")]
         self.assertEqual([1024, 2048], stacks)
         self.assertFalse([p for p in sys.path if p.endswith("firmware/tools")])
+
+    def test_a_tool_of_another_checkout_is_set_aside(self):
+        other = types.ModuleType("native_stack")   # as the face kit leaves one
+        other.bound = lambda: 9999
+        self.prep("glow", self.release(glow=("Neon glow", "1.0.1")))
+        with mock.patch.dict(sys.modules, native_stack=other):
+            self.pack("Neon glow")
+            self.assertIs(other, sys.modules["native_stack"])
+        self.assertEqual(1024, native.parse(read(os.path.join(self.root, build.THEMES, "Neon glow", "app.mbnp")))["stack"])
+
+    def test_a_calendar_theme_has_its_own_folder(self):
+        spring = self.release(category=build.CALENDARS, spring=("Spring tide", "1.0.0"))
+        git(self.root, "checkout", "-q", "-b", "calendar")
+        self.assertIn("Spring tide 1.0.0", self.prep("spring", spring, date="2026-12-24"))
+        base = os.path.join(self.root, build.CALENDARS, "Spring tide")
+        man = json.loads(read(os.path.join(base, "mooboard.json")))
+        self.assertEqual((build.CALENDARS, "0.5.0"), (man["category"], man["minFirmware"]))
+        self.assertIn("A calendar theme. Pick it in the mooboard app, on Calendar.", read(os.path.join(base, "README.md")).decode())
+        self.assertIn("A music theme. Pick it in the mooboard app, on Media.",
+                      read(os.path.join(self.root, build.THEMES, "Neon glow", "README.md")).decode())
+        self.commit("spring")
+        git(self.root, "checkout", "-q", "--detach", self.live)
+        looks.pick(self.root, ["spring"], "calendar")
+        self.assertEqual({"glow": "Music Themes/Neon glow", "wave": "Music Themes/Wave ride", "spring": "Calendar Themes/Spring tide"},
+                         looks.looks(self.root))
+        with mock.patch.object(native, "__file__", os.path.join(self.root, "builder", "native.py")):
+            native.pack(build.CALENDARS + "/Spring tide", self.firmware, self.key)
+        out = self.dist("calendar")
+        three = json.loads(read(os.path.join(out, "index3.json")))
+        self.assertEqual(["calendar"], [r["theme"] for r in three["apps"] if r["id"] == "spring"])
+        self.assertNotIn(b"spring", read(os.path.join(out, "index2.json")))
 
     def test_a_commit_the_firmware_does_not_have_is_refused(self):
         self.prep("glow", self.release(glow=("Neon glow", "1.0.1")))

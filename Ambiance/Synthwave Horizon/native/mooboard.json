@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "synthwave-horizon",
+  "name": "Synthwave Horizon",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "A neon grid racing toward a striped sunset.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "speed",
+      "type": "choice",
+      "label": "Speed",
+      "default": "Normal",
+      "options": [
+        "Slow",
+        "Normal",
+        "Fast"
+      ]
+    },
+    {
+      "key": "palette",
+      "type": "choice",
+      "label": "Colors",
+      "default": "Neon",
+      "options": [
+        "Neon",
+        "Violet",
+        "Ember"
+      ]
+    }
+  ]
+}

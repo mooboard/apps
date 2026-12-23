@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "tide",
+  "name": "Tide",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Your next event fills the board, then drains until it starts.",
+  "category": "Calendar Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}

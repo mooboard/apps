@@ -12,12 +12,24 @@ An app folder is native when its mooboard.json is format 4 with "runtime": "nati
                   goes out under a new version (looks.py back)
   data/, listing/, README.md, LICENSE as any app, and data/<Font>-OFL.txt, the license of a font its code carries
 
+An app that left the firmware keeps its folder, and its package's folder is <App>/native/ with the same files but no
+listing/ and an icon.png of its own only if it differs. Its mooboard.json names the app as the app's own does, at a
+new major version, 2.0.0 at least. Its settings and controls are its own, from the firmware's package.json, and exactly the
+board's key table's (sheet_problem). The app's own listing stays as it is for older boards. "moved", the renderer the app had in
+the firmware, comes from moved_from.json (the firmware's tools/moved_from.json, the apps that were built in): the builder
+writes it after "code", and checks one that is given. index3.json alone lists it (build.py index3_row), so
+0.4.10 boards go on with the renderer in their firmware. From sdk 1.4 the manifest names data/'s files with their bytes
+and sha256.
+
+A part may have a newer version for index3.json's boards alone, in the same <App>/native/ folder: a higher version with a
+minFirmware that 0.5.0-alpha.1 does not meet. index2.json goes on with the part's own.
+
 The package goes out as mooboard.json, icon.png, app.mbnp, then data/ by name, and its index2.json row carries
 "uses" and "runtime" "native1". The legacy index.json never lists it. A part, mooboard.json's "part" naming the
 built-in app it draws for (NATIVE_PARTS, the firmware's Store.h kNativeStandIns), is no app of its own: its row goes
 in index2.json's "parts" and never "apps", so no store lists it, and the board installs it when that built-in is on
 (src/firmware/services/Apps.cpp stepNativeSports). "part" stays out of the packaged manifest. A music look's
-row goes in index2.json's "themes" (build.py THEMES). The code is signed by the store's native key
+row goes in index2.json's "themes" (build.py THEMES), and a calendar theme's in index3.json alone (CALENDARS). The code is signed by the store's native key
 (the firmware's pw_native/NativeKey.h), checked here as the board checks it; the catalog key signs the index as
 always. native-floor.bin at the repo's top, a signed floor list (native_pkg.py floor), goes in both indexes as
 "nativeFloor".
@@ -53,7 +65,7 @@ HEADER = 48
 SIGNATURE = 64
 # the newest sdk a firmware runs (pw_native Sdk.h) + a package above it waits for a newer firmware
 SDK_MAJOR = 1
-SDK_MINOR = 3   # 1.2 the song's words, 1.3 a package's own font
+SDK_MINOR = 5   # 1.2 the song's words, 1.3 a package's own font, 1.4 the store apps, 1.5 the calendar
 # pw_native Package.h Limits and the relocation word's bits
 TEXT_MAX, DATA_MAX, BSS_MAX, RELOC_MAX = 256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 65536
 OFFSET_MASK, SITE_DATA, TARGET_DATA = 0x0FFFFFFF, 1 << 28, 1 << 29
@@ -65,14 +77,28 @@ NATIVE_FIRMWARE = "0.5.0-alpha.1"   # the first firmware with the loader and man
 RUNTIME = "native1"
 # mooboard.json format 4 in the board's key order (Manifest.cpp kFormat4) + what this builder writes of it
 ORDER = ("format", "id", "name", "version", "by", "description", "category", "runtime", "sdk", "arch", "code",
-         "minFirmware", "api", "requires", "boards", "cores", "settings", "controls", "lights", "statusIcon")
+         "moved", "files", "input", "minFirmware", "api", "requires", "boards", "cores", "settings", "controls", "lights",
+         "statusIcon")
 KEYS = ("format", "id", "name", "version", "by", "description", "category", "runtime", "sdk", "arch", "code",
         "minFirmware", "boards", "part")
+# what a moved app's manifest repeats from the app's own, and what it may add
+SAME = ("id", "name", "by", "description", "category", "lights")
+MOVED_KEYS = KEYS[:-1] + ("moved", "settings", "controls", "lights", "input")
+MOVED_VERSION = "2.0.0"   # so a 0.4 board never calls it an update of the app it draws itself
+INPUTS = ("keys",)
+FILES_SDK = 4   # the first minor whose board reads a package's files and input
+FILES_CAP = 512 * 1024
+FILES_MAX = 4
+FILE_NAME = re.compile(r"[a-z0-9._-]{1,31}")
+# the apps that were built in, by id, and the renderer each had + the firmware's own list
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "moved_from.json"), encoding="utf-8") as _moved:
+    MOVED_FROM = json.load(_moved)
 # a part's id and the built-in app it draws for, as the firmware's Store.h kNativeStandIns pairs them
 NATIVE_PARTS = {"sports-screens": "sports"}
 NEEDED = ("format", "id", "name", "version", "by", "description", "category", "runtime", "arch", "minFirmware",
           "boards")
 FILES = ("mooboard.json", "icon.png", "app.mbnp", "native.json", "data", "listing", "README.md", "LICENSE")
+NATIVE_DIR = "native"   # a moved app's package, inside the app's folder
 CODE = "app.mbnp"
 RECORD = "native.json"
 LICENSE_FILE = re.compile(r"[A-Za-z0-9]{1,32}-OFL\.txt")
@@ -100,7 +126,8 @@ class Options:
     """what a build knows of native apps: the keys it trusts, openssl, and for a source build the firmware repo and
     the native key"""
 
-    def __init__(self, trust=None, openssl="openssl", firmware=None, key=None):
+    def __init__(self, trust=None, openssl="openssl", firmware=None, key=None, sdk_minor=None):
+        self.sdk_minor = sdk_minor or (firmware_sdk(firmware)[1] if firmware else SDK_MINOR)
         self.trust = list(trust) if trust is not None else [STORE_KEY]
         self.openssl = openssl
         self.firmware = firmware
@@ -243,9 +270,9 @@ def check_code(blob, man, where, options):
         info = parse(blob)
     except Refused as refused:
         raise Refused("%s/%s is not a native package (%s)" % (where, CODE, refused))
-    if info["sdkMajor"] != SDK_MAJOR or info["sdkMinor"] > SDK_MINOR:
+    if info["sdkMajor"] != SDK_MAJOR or info["sdkMinor"] > options.sdk_minor:
         raise Refused("%s/%s needs sdk %d.%d; boards run %d.0 to %d.%d" % (
-            where, CODE, info["sdkMajor"], info["sdkMinor"], SDK_MAJOR, SDK_MAJOR, SDK_MINOR))
+            where, CODE, info["sdkMajor"], info["sdkMinor"], SDK_MAJOR, SDK_MAJOR, options.sdk_minor))
     if info["tag"] != app_tag(man["id"]) or info["version"] != pack_version(man["version"]):
         raise Refused("%s/%s is another app's or version's, not %s %s" % (where, CODE, man["id"], man["version"]))
     if info["stack"] == 0:
@@ -265,9 +292,56 @@ def manifest_bytes(man):
             + "\n").encode()
 
 
-def check_manifest(body, category, folder, build):
-    """format 4's fields as this builder writes them + build.py's rules for the shared ones"""
-    where = "%s/%s/mooboard.json" % (category, folder)
+def moved_of(app_id, given=None):
+    """the renderer this app had in the firmware, and `given` must be it (the firmware's native_pkg.py moved_of)"""
+    had = MOVED_FROM.get(app_id)
+    if had is None:
+        raise Refused('%s was never built in, so it has no "moved"' % app_id)
+    if given is not None and given != had:
+        raise Refused('%s was "%s", not %s' % (app_id, had, json.dumps(given)))
+    return had
+
+
+def sheet_problem(man, build):
+    """how a moved app's settings and controls differ from the board's key table for the renderer it had, or None: the same
+    keys in the same order, each of its type, with its count of options, characters, or items + a board takes a package
+    that brings none, and the phone then shows none"""
+    table = dict(build.EARLY_KEYS, **build.RENDERER_KEYS).get(man["moved"], {"settings": {}, "controls": {}})
+    for part in ("settings", "controls"):
+        want, rows = table[part], man.get(part, [])
+        has = list(dict.fromkeys(row["key"] for row in rows))   # a button may come again with another arg
+        for keys, words in ((set(want) - set(has), "has no %s, which the board's key table has"),
+                            (set(has) - set(want), "has an unknown %s, which the board's key table lacks")):
+            if keys:
+                return "%s %s" % (part, words % ", ".join(sorted(keys)))
+        if has != list(want):
+            return "%s are in the order %s, and the board's key table has %s" % (part, ", ".join(has), ", ".join(want))
+        for row in rows:
+            kind, count = want[row["key"]]
+            if row["type"] != kind:
+                return "%s: %s is a %s, and the board's key table says %s" % (part, row["key"], row["type"], kind)
+            if kind == "choice" and len(row["options"]) != count:
+                return "%s: %s has %d options, and the board's key table says %d" % (part, row["key"], len(row["options"]), count)
+            if kind in ("text", "list") and row["max"] != count:
+                return "%s: %s takes %d, and the board's key table says %d" % (part, row["key"], row["max"], count)
+    return None
+
+
+def check_finished(package, name, build):
+    """a moved app's finished package, read back: the sheet a board will take from it"""
+    with zipfile.ZipFile(io.BytesIO(package)) as z:
+        man = json.loads(z.read("mooboard.json").decode("utf-8"))
+    why = sheet_problem(man, build)
+    if why:
+        raise build.Refused("%s: %s" % (name, why))
+
+
+def check_manifest(body, category, folder, build, app=None):
+    """format 4's fields as this builder writes them + build.py's rules for the shared ones + `app` the app's own
+    manifest when this is the package of one that left the firmware, or a part's own row when this is its newer version"""
+    where = "%s/%s/%smooboard.json" % (category, folder, "" if app is None else NATIVE_DIR + "/")
+    newer = app is not None and app["uses"] == RUNTIME
+    keys = KEYS if app is None or newer else MOVED_KEYS
     if len(body) > build.MANIFEST_CAP:
         raise build.Refused("%s is over 8 KB" % where)
     try:
@@ -277,8 +351,8 @@ def check_manifest(body, category, folder, build):
     if not isinstance(man, dict):
         raise build.Refused("%s is not a JSON object" % where)
     for key in man:
-        if key not in KEYS:
-            raise build.Refused("%s: %s is not a key a native app takes yet (%s)" % (where, key, ", ".join(KEYS)))
+        if key not in keys:
+            raise build.Refused("%s: %s is not a key a native app takes yet (%s)" % (where, key, ", ".join(keys)))
     for key in NEEDED:
         if key not in man:
             raise build.Refused("%s needs %s" % (where, key))
@@ -309,6 +383,37 @@ def check_manifest(body, category, folder, build):
     if not isinstance(least, str) or not build.FIRMWARE.fullmatch(least) \
             or build.order(least) < build.order(NATIVE_FIRMWARE):
         raise build.Refused("%s: a native app needs minFirmware %s or later" % (where, NATIVE_FIRMWARE))
+    if newer:
+        for key in SAME + ("part",):
+            if man.get(key) != app.get(key):
+                raise build.Refused("%s: %s must be the part's own" % (where, key))
+        if build.order(man["version"]) <= build.order(app["version"]):
+            raise build.Refused("%s: version must be above %s, the one older boards run" % (where, app["version"]))
+        if build.met_by_index2(least):
+            raise build.Refused("%s: minFirmware must be above %s, which reads index2.json" % (where, build.INDEX2_NEWEST))
+    elif app is not None:
+        for key in SAME:
+            if man.get(key) != app.get(key):
+                raise build.Refused("%s: %s must be the app's own" % (where, key))
+        try:
+            man["moved"] = moved_of(man["id"], man.get("moved"))
+        except Refused as refused:
+            raise build.Refused("%s: %s" % (where, refused))
+        if app["uses"] != man["moved"]:
+            raise build.Refused('%s: the app\'s own uses is %s, not "%s"' % (where, app["uses"], man["moved"]))
+        # its settings and controls are the package's own, whatever the listing for older boards has
+        build.check_settings(man.get("settings", []), where)
+        build.check_controls(man.get("controls", []), man.get("settings", []), where)
+        why = sheet_problem(man, build)
+        if why:
+            raise build.Refused("%s: %s" % (where, why))
+        if build.order(man["version"]) < build.order(MOVED_VERSION):
+            raise build.Refused("%s: a moved app's version is %s or later" % (where, MOVED_VERSION))
+        if build.order(man["version"]) <= build.order(app["version"]):
+            raise build.Refused("%s: version must be above %s, the one older boards run" % (where, app["version"]))
+        asked = man.get("input", ["keys"])
+        if not isinstance(asked, list) or not asked or any(i not in INPUTS for i in asked) or len(set(asked)) != len(asked):
+            raise build.Refused("%s: input must be a list of %s" % (where, ", ".join(INPUTS)))
     if "part" in man and NATIVE_PARTS.get(man["id"]) != man["part"]:
         raise build.Refused("%s: part must be the built-in app the firmware draws %s for (%s)" % (
             where, man["id"], ", ".join("%s for %s" % kv for kv in sorted(NATIVE_PARTS.items()))))
@@ -374,10 +479,16 @@ def build_source(man, record, where, options):
     if spec.get("id") != man["id"] or spec.get("version") != man["version"]:
         raise Refused("%s/package.json is %s %s, not %s %s" % (record["source"], spec.get("id"), spec.get("version"),
                                                               man["id"], man["version"]))
+    if "moved" in man:   # its sheet is the package's own, so an app's older listing never stands in for it
+        for key in ("settings", "controls", "lights", "input"):
+            if man.get(key) != spec.get(key):
+                raise Refused("%s: %s is not the one in %s/package.json" % (where, key, record["source"]))
     tools = os.path.join(os.path.abspath(options.firmware), "tools")
     loader = importlib.util.spec_from_file_location("firmware_native_pkg", os.path.join(tools, "native_pkg.py"))
     packer = importlib.util.module_from_spec(loader)
     path, had = list(sys.path), set(sys.modules)
+    own = [name[:-3] for name in os.listdir(tools) if name.endswith(".py")]
+    aside = {name: sys.modules.pop(name) for name in own if name in sys.modules}   # another checkout's, as the face kit's
     try:
         loader.loader.exec_module(packer)
         packer.sign = lambda body, key: sign(body, key, options.openssl)   # openssl in place of python's cryptography
@@ -387,45 +498,62 @@ def build_source(man, record, where, options):
         raise Refused("%s: native_pkg.py refused, %s" % (where, refused))
     finally:   # the next look may be from another commit, with its own native_stack.py
         sys.path[:] = path
-        for name in set(sys.modules) - had:
-            if (getattr(sys.modules[name], "__file__", None) or "").startswith(tools + os.sep):
+        for name in (set(sys.modules) - had) | set(aside):
+            if (getattr(sys.modules.get(name), "__file__", None) or "").startswith(tools + os.sep):
                 del sys.modules[name]
+        sys.modules.update(aside)
     return blob, sha, fonts
 
 
-def read_data(folder, where, build):
-    """data/ as any app's, and the licenses of the fonts its code carries"""
-    fonts = [n for n in build._visible(os.listdir(folder)) if LICENSE_FILE.fullmatch(n)]
-    data = build.read_data(folder, where, fonts)
-    data.update((name, build._read(os.path.join(folder, name))) for name in fonts)
+def read_data(folder, where, build, moved=False):
+    """data/ as any app's, and the licenses of the fonts its code carries + a moved app's files have the names a board
+    reads them by, at the top of data/"""
+    apart = [n for n in build._visible(os.listdir(folder)) if LICENSE_FILE.fullmatch(n)
+             or (moved and FILE_NAME.fullmatch(n) and os.path.isfile(os.path.join(folder, n)))]
+    data = build.read_data(folder, where, apart)
+    if moved and data:
+        raise build.Refused("%s/data/%s is not an allowed name (a to z, 0 to 9, dot, _ and -, 31 at most, no folders)" % (
+            where, sorted(data)[0]))
+    data.update((name, build._read(os.path.join(folder, name))) for name in apart)
     return data
 
 
 # ---- the app --------------------------------------------------------------------------------------------------------
 
-def load(root, category, folder, build, floor=None, options=None):
-    """a native app as build.load_app returns an app: its row's fields, icon, package, boards, entry count, no words"""
+def load(root, category, folder, build, floor=None, options=None, app=None):
+    """a native app as build.load_app returns an app: its row's fields, icon, package, boards, entry count, no words +
+    `app` is the app's own manifest for the package of one that left the firmware, or a part's for its newer version, in
+    <App>/native/"""
     options = options or Options()
     where = "%s/%s" % (category, folder)
-    base = os.path.join(root, category, folder)
+    base = home = os.path.join(root, category, folder)
+    if app is not None:
+        where, base = where + "/" + NATIVE_DIR, os.path.join(base, NATIVE_DIR)
     for name in build._visible(os.listdir(base)):
-        if name not in FILES:
+        if name == NATIVE_DIR and app is None:
+            continue   # a part's newer version, checked below
+        if name not in FILES or (app is not None and name == "listing"):
             raise build.Refused("%s/%s is not part of a native app (%s)" % (where, name, ", ".join(FILES)))
-    for name in ("mooboard.json", "icon.png"):
-        if not os.path.isfile(os.path.join(base, name)):
+    drawn = base if app is None or os.path.isfile(os.path.join(base, "icon.png")) else home
+    for at, name in ((base, "mooboard.json"), (drawn, "icon.png")):
+        if not os.path.isfile(os.path.join(at, name)):
             raise build.Refused("%s/%s is missing" % (where, name))
-    man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build)
-    man["minFirmware"] = build.raised(man["minFirmware"], floor)
+    man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build, app)
+    least = build.raised(man["minFirmware"], floor)
+    if app is None or app["uses"] != RUNTIME or not build.met_by_index2(least):   # a floor never lets 0.5.0-alpha.1 in
+        man["minFirmware"] = least
+    if "part" not in man and os.path.isdir(os.path.join(base, NATIVE_DIR)):
+        raise build.Refused("%s/%s: only a part has a newer version for later boards" % (where, NATIVE_DIR))
     if "part" in man and os.path.isdir(os.path.join(base, "listing")):
         raise build.Refused("%s: a part has no store listing" % where)
-    icon = build._read(os.path.join(base, "icon.png"))
+    icon = build._read(os.path.join(drawn, "icon.png"))
     build.check_icon(icon, where + "/icon.png")
     record = read_record(base, where, build)
     if record is not None and "held" in record:
         if os.path.isfile(os.path.join(base, CODE)):
             raise build.Refused("%s is held and has an %s; pack it again" % (where, CODE))
         raise build.Held(where, man, icon)
-    data = read_data(os.path.join(base, "data"), where, build) if os.path.isdir(os.path.join(base, "data")) else {}
+    data = read_data(os.path.join(base, "data"), where, build, app is not None) if os.path.isdir(os.path.join(base, "data")) else {}
     try:
         if os.path.isfile(os.path.join(base, CODE)):
             blob = build._read(os.path.join(base, CODE))
@@ -447,6 +575,17 @@ def load(root, category, folder, build, floor=None, options=None):
     if man.get("code", code) != code:
         raise build.Refused("%s/mooboard.json: code is not app.mbnp's bytes and sha256" % where)
     man.update(sdk=sdk, code=code)
+    files = [{"name": path, "bytes": len(data[path]), "sha256": hashlib.sha256(data[path]).hexdigest()}
+             for path in sorted(data) if not LICENSE_FILE.fullmatch(path)]
+    if info["sdkMinor"] >= FILES_SDK:
+        if sum(f["bytes"] for f in files) > FILES_CAP:
+            raise build.Refused("%s/data is over 512 KB" % where)
+        if len(files) > FILES_MAX:
+            raise build.Refused("%s/data is over %d files" % (where, FILES_MAX))
+        if files:
+            man["files"] = files
+    elif app is not None and (files or "input" in man):
+        raise build.Refused("%s: input and files need sdk 1.%d" % (where, FILES_SDK))
     entries = [("mooboard.json", manifest_bytes(man)), ("icon.png", icon), (CODE, blob)]
     entries += [("data/" + path, data[path]) for path in sorted(data)]
     if len(entries) > build.MAX_ENTRIES:
@@ -454,7 +593,8 @@ def load(root, category, folder, build, floor=None, options=None):
     package = build.write_zip(entries)
     build.check_size(man["id"], len(package), man["boards"])
     row = {key: man[key] for key in ("id", "name", "category", "by", "description", "version", "minFirmware")}
-    row.update(uses=RUNTIME, boards=man["boards"], native=dict(info, sdk=sdk))
+    row.update(uses=RUNTIME, boards=man["boards"], native=dict(
+        info, sdk=sdk, files=man.get("files"), moved=man.get("moved"), use=sum(len(body) for _, body in entries)))
     if "part" in man:
         row["part"] = man["part"]
     return row, icon, package, man["boards"], len(entries), None
@@ -540,6 +680,13 @@ class Board:
         self.stack_free = stack_free   # the Sports slot's (Package.h kRenderStackBytes - kSportsCallDepthBytes)
 
 
+def firmware_sdk(firmware):
+    """(major, minor) of the sdk a firmware repo's boards run"""
+    with open(os.path.join(firmware, "lib/pw_native/src/pw_native/Sdk.h"), encoding="utf-8") as f:
+        text = f.read()
+    return tuple(int(re.search(r"#define PW_SDK_%s (\d+)" % n, text).group(1)) for n in ("MAJOR", "MINOR"))
+
+
 def firmware_board(firmware, version="0.5.0"):
     """a Board from the firmware repo's own headers: NativeKey.h, Sdk.h and Package.h, so the check follows them"""
     def read(path):
@@ -548,13 +695,98 @@ def firmware_board(firmware, version="0.5.0"):
     key = read("lib/pw_native/src/pw_native/NativeKey.h")
     words = re.search(r"kNativeKey\[64\] = \{([^}]*)\}", key)
     trust = [bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})", words.group(1)))] if words else []
-    sdk = read("lib/pw_native/src/pw_native/Sdk.h")
-    major = int(re.search(r"#define PW_SDK_MAJOR (\d+)", sdk).group(1))
-    minor = int(re.search(r"#define PW_SDK_MINOR (\d+)", sdk).group(1))
     pkg = read("lib/pw_native/src/pw_native/Package.h")
     render = int(re.search(r"kRenderStackBytes = (\d+) \* 1024", pkg).group(1)) * 1024
     depth = int(re.search(r"kSportsCallDepthBytes = (\d+)", pkg).group(1))
-    return Board(version, "s3", trust, (major, minor), stack_free=render - depth)
+    return Board(version, "s3", trust, firmware_sdk(firmware), stack_free=render - depth)
+
+
+def check_install(row, dist, board, floor_rows, look, openssl="openssl", order=None, three=False):
+    """one native row and its package as a board's store install holds them + its line for the report"""
+    where = row.get("id", "?")
+    if row.get("file") != "%s-%s.mooboard" % (row["id"], row["version"]):
+        raise Refused("%s: its file is not <id>-<version>.mooboard" % where)
+    if board.board not in row.get("boards", ["s3", "p4"]):
+        raise Refused("%s: not for this board" % where)
+    if order is not None and row.get("minFirmware") and order(board.firmware) < order(row["minFirmware"]):
+        raise Refused("%s: needs firmware %s" % (where, row["minFirmware"]))
+    with open(os.path.join(dist, row["file"]), "rb") as f:
+        pkg = f.read()
+    if len(pkg) != row["size"] or hashlib.sha256(pkg).hexdigest() != row["sha256"]:
+        raise Refused("%s: the package is not its row's size and sha256" % where)
+    if row["size"] > board.package_cap:
+        raise Refused("%s: too big" % where)
+    with zipfile.ZipFile(io.BytesIO(pkg)) as z:
+        infos = z.infolist()
+        names = [i.filename for i in infos]
+        if any(i.compress_type != zipfile.ZIP_STORED for i in infos):
+            raise Refused("%s: an entry is not stored" % where)
+        body = {name: z.read(name) for name in names}
+    if names[:3] != ["mooboard.json", "icon.png", CODE]:
+        raise Refused("%s: a native package is mooboard.json, icon.png, app.mbnp, then data/" % where)
+    data = names[3:]
+    if any(not n.startswith("data/") for n in data) or data != sorted(data) or len(set(data)) != len(data):
+        raise Refused("%s: an entry after app.mbnp is not data by name" % where)
+    text = body["mooboard.json"]
+    man = json.loads(text.decode("utf-8"))
+    if list(man) != [k for k in ORDER if k in man] or manifest_bytes(man) != text:
+        raise Refused("%s: the manifest is not laid out as the writer lays it out" % where)
+    if man.get("format") != 4 or man.get("runtime") != RUNTIME:
+        raise Refused("%s: not format 4 native1" % where)
+    sdk = SDK.fullmatch(str(man.get("sdk", "")))
+    if not sdk:
+        raise Refused("%s: sdk is not major.minor" % where)
+    major, minor = int(sdk.group(1)), int(sdk.group(2))
+    if (major, minor) > board.sdk or major != board.sdk[0]:
+        raise Refused("%s: sdk %d.%d is not one this firmware runs" % (where, major, minor))
+    if man.get("arch") != {"s3": "esp32s3", "p4": "esp32p4"}[board.board]:
+        raise Refused("%s: arch %s is not this board's" % (where, man.get("arch")))
+    code = man.get("code")
+    if not isinstance(code, dict) or list(code) != ["bytes", "sha256"] or not SHA.fullmatch(str(code["sha256"])) \
+            or not 1 <= code["bytes"] <= CODE_CAP:
+        raise Refused("%s: code is not the bytes and sha256 of app.mbnp" % where)
+    for key in ("id", "name", "version", "by", "description", "category", "minFirmware"):
+        if man.get(key) != row.get(key):
+            raise Refused("%s: the manifest's %s is not the index row's" % (where, key))
+    if man.get("boards", ["s3", "p4"]) != row.get("boards", ["s3", "p4"]):
+        raise Refused("%s: the manifest's boards are not the index row's" % where)
+    if three:
+        for key in ("sdk", "arch", "files", "input"):
+            if key in row:
+                raise Refused("%s: %s is the manifest's alone, never the row's" % (where, key))
+        if row.get("moved") != man.get("moved"):
+            raise Refused("%s: the row's moved is not the manifest's" % where)
+        import build
+        why = sheet_problem(man, build) if "moved" in man else None
+        if why:
+            raise Refused("%s: %s" % (where, why))
+        named = [{"name": n[5:], "bytes": len(body[n]), "sha256": hashlib.sha256(body[n]).hexdigest()}
+                 for n in data if not LICENSE_FILE.fullmatch(n[5:])]
+        if minor >= FILES_SDK and man.get("files", []) != named:
+            raise Refused("%s: the manifest's files are not the package's" % where)
+        if row.get("use") != sum(len(b) for b in body.values()):
+            raise Refused("%s: use is not the bytes the package takes" % where)
+    icon = body["icon.png"]
+    if len(icon) > 8 * 1024 or icon[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", icon[16:24]) != (32, 32):
+        raise Refused("%s: the icon is not a 32x32 png of 8 kb at most" % where)
+    blob = body[CODE]
+    if len(blob) != code["bytes"] or hashlib.sha256(blob).hexdigest() != code["sha256"]:
+        raise Refused("%s: app.mbnp is not the manifest's" % where)
+    info = parse(blob)
+    if info["sdkMajor"] != board.sdk[0] or info["sdkMinor"] > board.sdk[1]:
+        raise Refused("%s: sdk" % where)
+    if not any(verify(blob[:-SIGNATURE], blob[-SIGNATURE:], xy, openssl) for xy in board.trust):
+        raise Refused("%s: signature" % where)
+    if (info["sdkMajor"], info["sdkMinor"]) != (major, minor):
+        raise Refused("%s: app.mbnp is not the manifest's sdk" % where)
+    if info["tag"] != app_tag(row["id"]) or info["version"] != pack_version(row["version"]) or not info["version"]:
+        raise Refused("%s: app.mbnp is another app's or version's" % where)
+    if not allows(floor_rows, info["tag"], info["version"]):
+        raise Refused("%s: this version was withdrawn" % where)
+    if (row["id"] == "sports-screens" or look) and (info["stack"] == 0 or info["stack"] + STACK_CALL > board.stack_free):
+        raise Refused("%s: stack %d plus %d is over the drawing task's %d" % (where, info["stack"], STACK_CALL,
+                                                                             board.stack_free))
+    return "%s %s (sdk %s, %d B code, stack %d)" % (row["id"], row["version"], man["sdk"], len(blob), info["stack"])
 
 
 def board_check(dist, board=None, openssl="openssl", order=None):
@@ -578,10 +810,11 @@ def board_check(dist, board=None, openssl="openssl", order=None):
     for row in index["apps"]:
         if row.get("id") in NATIVE_PARTS or "part" in row:
             raise Refused("%s: a part is in index2.json's apps, so stores list it" % row["id"])
-        if row.get("category") == build.THEMES:
+        if row.get("category") in build.LOOKS:
             raise Refused("%s: a look is in index2.json's apps, so older boards list it" % row["id"])
-    if build.THEMES in index["categories"] + legacy["categories"]:
-        raise Refused("%s is one of the categories, so older boards show it" % build.THEMES)
+    for top in build.LOOKS:
+        if top in index["categories"] + legacy["categories"]:
+            raise Refused("%s is one of the categories, so older boards show it" % top)
     ids = [row.get("id") for row in index["apps"] + index.get("parts", []) + looks]
     if len(set(ids)) != len(ids):
         raise Refused("an app is there twice")
@@ -600,74 +833,75 @@ def board_check(dist, board=None, openssl="openssl", order=None):
             raise Refused("%s: the legacy index.json lists a native app" % where)
         if row.get("runtime") != RUNTIME:
             raise Refused("%s: its row's runtime is not %s" % (where, RUNTIME))
-        if row.get("file") != "%s-%s.mooboard" % (row["id"], row["version"]):
-            raise Refused("%s: its file is not <id>-<version>.mooboard" % where)
-        if board.board not in row.get("boards", ["s3", "p4"]):
-            raise Refused("%s: not for this board" % where)
-        if order is not None and row.get("minFirmware") and order(board.firmware) < order(row["minFirmware"]):
-            raise Refused("%s: needs firmware %s" % (where, row["minFirmware"]))
-        with open(os.path.join(dist, row["file"]), "rb") as f:
-            pkg = f.read()
-        if len(pkg) != row["size"] or hashlib.sha256(pkg).hexdigest() != row["sha256"]:
-            raise Refused("%s: the package is not its row's size and sha256" % where)
-        if row["size"] > board.package_cap:
-            raise Refused("%s: too big" % where)
-        with zipfile.ZipFile(io.BytesIO(pkg)) as z:
-            infos = z.infolist()
-            names = [i.filename for i in infos]
-            if any(i.compress_type != zipfile.ZIP_STORED for i in infos):
-                raise Refused("%s: an entry is not stored" % where)
-            body = {name: z.read(name) for name in names}
-        if names[:3] != ["mooboard.json", "icon.png", CODE]:
-            raise Refused("%s: a native package is mooboard.json, icon.png, app.mbnp, then data/" % where)
-        data = names[3:]
-        if any(not n.startswith("data/") for n in data) or data != sorted(data) or len(set(data)) != len(data):
-            raise Refused("%s: an entry after app.mbnp is not data by name" % where)
-        text = body["mooboard.json"]
-        man = json.loads(text.decode("utf-8"))
-        if list(man) != [k for k in ORDER if k in man] or manifest_bytes(man) != text:
-            raise Refused("%s: the manifest is not laid out as the writer lays it out" % where)
-        if man.get("format") != 4 or man.get("runtime") != RUNTIME:
-            raise Refused("%s: not format 4 native1" % where)
-        sdk = SDK.fullmatch(str(man.get("sdk", "")))
-        if not sdk:
-            raise Refused("%s: sdk is not major.minor" % where)
-        major, minor = int(sdk.group(1)), int(sdk.group(2))
-        if (major, minor) > board.sdk or major != board.sdk[0]:
-            raise Refused("%s: sdk %d.%d is not one this firmware runs" % (where, major, minor))
-        if man.get("arch") != {"s3": "esp32s3", "p4": "esp32p4"}[board.board]:
-            raise Refused("%s: arch %s is not this board's" % (where, man.get("arch")))
-        code = man.get("code")
-        if not isinstance(code, dict) or list(code) != ["bytes", "sha256"] or not SHA.fullmatch(str(code["sha256"])) \
-                or not 1 <= code["bytes"] <= CODE_CAP:
-            raise Refused("%s: code is not the bytes and sha256 of app.mbnp" % where)
-        for key in ("id", "name", "version", "by", "description", "category", "minFirmware"):
-            if man.get(key) != row.get(key):
-                raise Refused("%s: the manifest's %s is not the index row's" % (where, key))
-        if man.get("boards", ["s3", "p4"]) != row.get("boards", ["s3", "p4"]):
-            raise Refused("%s: the manifest's boards are not the index row's" % where)
-        icon = body["icon.png"]
-        if len(icon) > 8 * 1024 or icon[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", icon[16:24]) != (32, 32):
-            raise Refused("%s: the icon is not a 32x32 png of 8 kb at most" % where)
-        blob = body[CODE]
-        if len(blob) != code["bytes"] or hashlib.sha256(blob).hexdigest() != code["sha256"]:
-            raise Refused("%s: app.mbnp is not the manifest's" % where)
-        info = parse(blob)
-        if info["sdkMajor"] != board.sdk[0] or info["sdkMinor"] > board.sdk[1]:
-            raise Refused("%s: sdk" % where)
-        if not any(verify(blob[:-SIGNATURE], blob[-SIGNATURE:], xy, openssl) for xy in board.trust):
-            raise Refused("%s: signature" % where)
-        if (info["sdkMajor"], info["sdkMinor"]) != (major, minor):
-            raise Refused("%s: app.mbnp is not the manifest's sdk" % where)
-        if info["tag"] != app_tag(row["id"]) or info["version"] != pack_version(row["version"]) or not info["version"]:
-            raise Refused("%s: app.mbnp is another app's or version's" % where)
-        if not allows(floor_rows, info["tag"], info["version"]):
-            raise Refused("%s: this version was withdrawn" % where)
-        if (row["id"] == "sports-screens" or row in looks) and (info["stack"] == 0 or info["stack"] + STACK_CALL > board.stack_free):
-            raise Refused("%s: stack %d plus %d is over the drawing task's %d" % (where, info["stack"], STACK_CALL,
-                                                                                 board.stack_free))
-        passed.append("%s %s (sdk %s, %d B code, stack %d)" % (row["id"], row["version"], man["sdk"], len(blob),
-                                                               info["stack"]))
+        passed.append(check_install(row, dist, board, floor_rows, row in looks, openssl, order))
+    return passed
+
+
+def board_check3(dist, board=None, openssl="openssl", order=None):
+    """index3.json beside index2.json: the same apps in the same order, each row index2's but for its icons and theme or
+    a native one, the clock faces index2 never has, and every native package as a 0.5.0 board installs it + the names of
+    the native ones that pass"""
+    import build
+    import faces
+    board = board or Board()
+
+    def index(name):
+        with open(os.path.join(dist, name), "rb") as f:
+            return json.loads(f.read().decode("utf-8"))
+    two, three = index("index2.json"), index("index3.json")
+    if three.get("format") != 3 or three.get("stamp") != two["stamp"] or \
+            any(three.get(k) != two.get(k) for k in ("seasonal", "nativeFloor")):
+        raise Refused("index3.json is not from index2.json's build")
+    floor_rows = []
+    if isinstance(three.get("nativeFloor"), str):
+        blob = bytes.fromhex(three["nativeFloor"])
+        if any(verify(blob[:-SIGNATURE], blob[-SIGNATURE:], xy, openssl) for xy in board.trust):
+            floor_rows = parse_floor(blob)[1]
+    for row in two["apps"] + two.get("themes", []) + two.get("parts", []):
+        if row.get("uses") == faces.USES:
+            raise Refused("%s: index2.json lists a clock face, so older boards show it" % row["id"])
+    for row in three["apps"]:
+        if row.get("uses") == faces.USES:
+            faces.check_row(row, dist, sys.modules[__name__])
+    if len(three["categories"]) > build.CATEGORIES_MAX:
+        raise Refused("index3.json has %d categories, over the %d a board reads" % (len(three["categories"]), build.CATEGORIES_MAX))
+    passed, apps, had = [], [], {r["id"] for r in two["apps"] + two.get("themes", [])}
+    for row in three["apps"]:
+        if row.get("uses") == faces.USES:
+            continue
+        if row["category"] in build.LOOKS and row["id"] not in had:   # one only index3's boards run
+            if not build.index3_alone(row["category"], row["minFirmware"]):
+                raise Refused("%s: boards that read index2.json run it, and it is not there" % row["id"])
+            if row["category"] not in three["categories"]:
+                raise Refused("%s: its category is not the index's" % row["id"])
+            passed.append(check_install(row, dist, board, floor_rows, True, openssl, order, True))
+            continue
+        apps.append(row)
+    for old, new, what in ((two["apps"] + two.get("themes", []), apps, "apps"),
+                           (two.get("parts", []), three.get("parts", []), "parts")):
+        if [r["id"] for r in old] != [r["id"] for r in new]:
+            raise Refused("index3.json has not the %s index2.json has" % what if what == "parts"
+                          else "index3.json's rows are not the apps index2.json has")
+        for was, row in zip(old, new):
+            where = row["id"]
+            if row.get("category") not in three["categories"]:
+                raise Refused("%s: its category is not the index's" % where)
+            if row.get("runtime") != RUNTIME:
+                apart = ("icon", "led", "theme")
+                if {k: v for k, v in row.items() if k not in apart} != {k: v for k, v in was.items() if k not in apart}:
+                    raise Refused("%s: its row is not index2.json's" % where)
+                continue
+            if row.get("uses") != RUNTIME:
+                raise Refused("%s: a native row's uses is %s" % (where, RUNTIME))
+            if row.get("moved") != (None if was.get("runtime") == RUNTIME else was["uses"]):
+                raise Refused("%s: moved is not the renderer older boards draw it with" % where)
+            if "moved" in row:
+                moved_of(where, row["moved"])
+            if was.get("runtime") == RUNTIME and row["version"] != was["version"]:
+                if what != "parts" or build.order(row["version"]) < build.order(was["version"]) \
+                        or build.met_by_index2(row["minFirmware"]):
+                    raise Refused("%s: %s is not a part's newer version for index3.json's boards" % (where, row["version"]))
+            passed.append(check_install(row, dist, board, floor_rows, row["category"] in build.LOOKS, openssl, order, True))
     return passed
 
 
@@ -701,9 +935,13 @@ def pack(app, firmware, key, openssl="openssl"):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build
     base = os.path.join(root, app)
-    category, folder = os.path.normpath(app).split(os.sep)[-2:]
-    where = "%s/%s" % (category, folder)
-    man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build)
+    path, own = os.path.normpath(app).split(os.sep), None
+    if path[-1] == NATIVE_DIR and len(path) > 2:   # a moved app's
+        path = path[:-1]
+        own = build.load_app(root, path[-2], path[-1])[0]
+    category, folder = path[-2:]
+    where = "%s/%s" % (category, folder) + ("" if own is None else "/" + NATIVE_DIR)
+    man = check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder, build, own)
     record = read_record(base, where, build)
     if record is None:
         raise Refused('%s needs native.json with {"source": "native-apps/<id>"}' % where)
@@ -714,10 +952,11 @@ def pack(app, firmware, key, openssl="openssl"):
             firmware = clone_at(firmware, at, os.path.join(scratch, "firmware"))
         if "was" in record:
             restamp(firmware, record["source"], record["was"], man["version"])
-        blob, sha, fonts = build_source(man, record, where, Options(openssl=openssl, firmware=firmware, key=key))
+        options = Options(openssl=openssl, firmware=firmware, key=key)
+        blob, sha, fonts = build_source(man, record, where, options)
     finally:
         shutil.rmtree(scratch)
-    info = check_code(blob, man, where, Options(openssl=openssl))   # the store's key and no other
+    info = check_code(blob, man, where, Options(openssl=openssl, sdk_minor=options.sdk_minor))   # the store's key alone
     with open(os.path.join(base, CODE), "wb") as f:
         f.write(blob)
     data = os.path.join(base, "data")
@@ -739,7 +978,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pack", help="build an app's app.mbnp from the firmware repo and sign it")
-    p.add_argument("apps", nargs="+", help="the apps' folders, Category/Name")
+    p.add_argument("apps", nargs="+", help="the apps' folders, Category/Name or Category/Name/native")
     p.add_argument("--firmware", required=True, help="the firmware repo: at the commit to build from, or any "
                                                               "with the commit a held app's native.json names")
     p.add_argument("--key", required=True, help="the store's native key (PEM), never in this repo")
@@ -780,6 +1019,9 @@ def main(argv=None):
             board = firmware_board(args.firmware, args.version) if args.firmware else Board(args.version)
             for line in board_check(args.dist, board, args.openssl, build.order):
                 print("boardcheck: %s passes" % line)
+            if os.path.isfile(os.path.join(args.dist, "index3.json")):
+                for line in board_check3(args.dist, board, args.openssl, build.order):
+                    print("boardcheck: index3 %s passes" % line)
     except (Refused, build.Refused) as refused:
         print("refused: %s" % refused, file=sys.stderr)
         return 1

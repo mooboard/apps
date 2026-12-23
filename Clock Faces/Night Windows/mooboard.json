@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "night-windows",
+  "name": "Night Windows",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "The lit windows of four towers at night are the time.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

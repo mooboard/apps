@@ -1,0 +1,38 @@
+{
+  "format": 4,
+  "id": "fireworks",
+  "name": "Fireworks",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "Fireworks over your wall, all night long.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "colors",
+      "type": "choice",
+      "label": "Colors",
+      "default": "Mixed",
+      "options": [
+        "Mixed",
+        "Gold",
+        "Festival"
+      ]
+    },
+    {
+      "key": "show",
+      "type": "choice",
+      "label": "Show",
+      "default": "Calm",
+      "options": [
+        "Calm",
+        "Busy"
+      ]
+    }
+  ]
+}

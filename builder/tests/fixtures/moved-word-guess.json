@@ -1,0 +1,32 @@
+{
+  "format": 4,
+  "id": "word-guess",
+  "name": "Word Guess",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "Guess the five letter word in six tries.",
+  "category": "Games",
+  "runtime": "native1",
+  "sdk": "1.4",
+  "arch": "esp32s3",
+  "code": {
+    "bytes": 6912,
+    "sha256": "<64 hex>"
+  },
+  "moved": "wordguess",
+  "files": [
+    {
+      "name": "words.txt",
+      "bytes": 25600,
+      "sha256": "<64 hex>"
+    }
+  ],
+  "input": [
+    "keys"
+  ],
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": []
+}

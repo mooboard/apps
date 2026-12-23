@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "ribbon",
+  "name": "Ribbon",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "One satin ribbon writes each number and folds at the corners.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "aurora",
+  "name": "Aurora",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "Northern lights over a starry sky.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "colors",
+      "type": "choice",
+      "label": "Colors",
+      "default": "Green and pink",
+      "options": [
+        "Green",
+        "Green and pink",
+        "Violet"
+      ]
+    },
+    {
+      "key": "speed",
+      "type": "choice",
+      "label": "Speed",
+      "default": "Normal",
+      "options": [
+        "Slow",
+        "Normal",
+        "Fast"
+      ]
+    }
+  ]
+}

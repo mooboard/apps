@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "mercury",
+  "name": "Mercury",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Liquid metal with a light sliding over it.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

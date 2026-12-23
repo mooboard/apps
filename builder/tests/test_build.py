@@ -91,7 +91,8 @@ class Reproducible(unittest.TestCase):
         shutil.rmtree(first)
         second = tree.build()
         b = {name: read(os.path.join(second, name)) for name in os.listdir(second)}
-        self.assertEqual(sorted(a), ["cores.json", "icons2.bin", "index.json", "index2.json", "prayer-1.0.0.mooboard"])
+        self.assertEqual(sorted(a), ["cores.json", "icons2.bin", "icons3.bin", "index.json", "index2.json", "index3.json",
+                                     "prayer-1.0.0.mooboard"])
         self.assertEqual(a, b)
 
     def test_files_written_in_another_order_same_bytes(self):
@@ -749,6 +750,8 @@ class TheRepo(unittest.TestCase):
                     # a format 3 app runs its own Lua and the index calls that lua54 + a format 4 app is native1 code
                     man.setdefault("uses", "native1" if man.get("format") == 4 else "lua54")
                     if "part" in man:   # a native part of a built-in app is in index2's parts, never its apps
+                        continue
+                    if man["uses"] == "face":   # index3's alone
                         continue
                     want2.append((man["id"], man["name"], category, man["uses"]))
                     if build.in_legacy_index(man):

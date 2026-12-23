@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "candle",
+  "name": "Candle",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "The colon is a candle that lights the numbers beside it.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

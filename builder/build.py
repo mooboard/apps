@@ -27,6 +27,14 @@ and index.json never does. native-floor.bin at the repo's top goes in both index
 A music look is a native app in "Music Themes/". index2.json lists it in "themes", never in "apps" or "categories":
 0.4.10 boards and older phone apps read both of those and would show it as an app they can't run. A held app
 (native.json's "held") waits for its signed code: a plain build leaves it out, and one with --key refuses it.
+index3.json, index3.sig, and icons3.bin are 0.5.0-alpha.2's own: index2.json's apps in its order, with its looks among
+them. A calendar theme, in "Calendar Themes/", is a look in index3.json alone.
+An app that left the firmware has its package in <App>/native/ (builder/native.py), and its row in index3.json is that
+package under the same id: "uses" and "runtime" "native1", "moved", the renderer it had in the firmware, and "use", the
+bytes it takes on the board (the firmware's docs/app-packages.md 3.1). A signed build also makes bundle3.bin, the five
+files a 0.5.0 board reads in one, as bundle.bin is for index2. "theme" (music, calendar, clock, or ambiance) marks the rows the
+phone app's Customization groups. A clock face that is data ("uses" "face", builder/faces.py) is in index3.json alone, and one
+waiting.txt names is in none. No older board reads it, and nothing in it changes a byte of index2.json.
 Python 3 standard library and the openssl command only.
 """
 import argparse
@@ -47,6 +55,7 @@ import unicodedata
 import zlib
 
 import budgets
+import faces
 import listing
 
 # the store's headings in their order from categories.txt at the repo's top, one a line + apps a to z by folder within
@@ -63,9 +72,16 @@ def read_categories(root):
 
 
 CATEGORIES = read_categories(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CATEGORIES_MAX = 8   # the firmware's kCatalogCategoriesMax + a board refuses a whole index with more
+CALENDARS = "Calendar Themes"   # the calendar's looks + they need sdk 1.5, so index3.json alone lists them
 # the music looks' folder and category + not in categories.txt, as 0.4.10 boards list every category there
 THEMES = "Music Themes"
+LOOKS = (THEMES, CALENDARS)
 THEMES_MAX = 32   # the firmware's kCatalogThemesMax
+INDEX2_NEWEST = "0.5.0-alpha.1"   # the newest firmware that reads index2.json + a look for later ones is in index3 alone
+# index3's "theme": what a row dresses, by its category + a face by its id, as the firmware's faceAppOf
+THEME_OF = {THEMES: "music", CALENDARS: "calendar", "Clock Faces": "clock", "Ambiance": "ambiance"}
+FACE_APPS = ("pong-clock",)
 # the catalog's renderers u517 u532 + their sheet is their manifest's settings and controls + the firmware's
 # pw_model/store/Keys.h lists the keys each takes and tools/tests/test_store_keys.py there holds this table to it +
 # kind is card (takes its turn) hold (holds the panel while it runs) or night (ok to wake: a card by day that holds
@@ -175,6 +191,13 @@ RENDERER_KEYS = {
     "limits": _row("card", needs=("clock",)),   # no settings, the computer's script sends its numbers u910 c7680
     "dailybits": _row("card", {kind: ("toggle", 0) for kind in ("facts", "jokes", "word", "quotes")}, needs=("clock",)),
 }
+# the firmware's kEarlyKeys: the live renders kept their settings on the board, so only their packages bring them
+EARLY_KEYS = {
+    "life": _row("card", {"speed": ("choice", 3), "palette": ("choice", 4), "density": ("choice", 3), "reseed": ("toggle", 0)}),
+    "plasma": _row("card", {"speed": ("choice", 3), "palette": ("choice", 4)}),
+    "starfield": _row("card", {"speed": ("choice", 3), "palette": ("choice", 3), "direction": ("choice", 5)}),
+    "fireplace": _row("card", {"speed": ("choice", 3), "palette": ("choice", 4)}),
+}
 CATALOG_FIRMWARE = (0, 3, 1)   # the first firmware that carries the catalog's renderers u534
 # a renderer added after the first catalog firmware and the firmware that first draws it u574 c3247
 USES_FIRMWARE = {"vfdstereo": (0, 3, 2), "microracer": (0, 3, 2), "pixelpinball": (0, 3, 2), "microrogue": (0, 3, 2),
@@ -230,6 +253,7 @@ LEGACY_FIRMWARE = (0, 4, 0)
 # index2.json u653 + boards from RUNTIME_FIRMWARE read it alone (and index.json when it is missing) into psram
 INDEX2_CAP = 192 * 1024
 APPS2_MAX = 256
+INDEX3_CAP, APPS3_MAX = INDEX2_CAP, APPS2_MAX   # index3.json's, as index2's
 # 0.4.0-alpha.4 + an app's listing/icon-led.png (listing.py checks it) as index2's "led" slice of icons2.bin right
 # after its icon, which a board writes to /apps/<id>/icon-led.png for Home's grid + never in the package, which older
 # boards refuse past icon.png, and never in index.json
@@ -408,7 +432,7 @@ def check_manifest(body, category, folder):
         raise Refused("%s: category must be %s, its folder" % (where, category))
     if "uses" not in man:
         raise Refused("%s: GIF apps come to the store later; give uses" % where)
-    if man["uses"] not in USES:
+    if man["uses"] not in USES + (faces.USES,):   # a face has no place in the renderers' table
         raise Refused("%s: uses must be one of %s" % (where, ", ".join(u for u in USES if u not in RETIRED_USES)))
     if man["uses"] in RETIRED_USES:
         raise Refused("%s: %s left the firmware" % (where, man["uses"]))
@@ -963,6 +987,8 @@ def load_app(root, category, folder, floor=None, native=None):
     if isinstance(kind, dict) and kind.get("format") == 4:   # a native app u1228
         import native as native_apps
         return native_apps.load(root, category, folder, sys.modules[__name__], floor, native)
+    if isinstance(kind, dict) and kind.get("uses") == faces.USES:
+        return faces.load(root, category, folder, sys.modules[__name__], floor)
     if isinstance(kind,dict) and kind.get("format")==3:
         import importlib.util
         import types
@@ -975,8 +1001,8 @@ def load_app(root, category, folder, floor=None, native=None):
             raise Refused("%s: a lua app needs minFirmware %s or later" % (where, RUNTIME_FIRMWARE))
         return loaded
     for name in _visible(os.listdir(base)):
-        if name not in REPO_ONLY + ("mooboard.json", "icon.png", "data", WORDS_FILE, listing.FOLDER):
-            raise Refused("%s/%s is not part of an app (mooboard.json, icon.png, data/, listing/, README.md, LICENSE)"
+        if name not in REPO_ONLY + ("mooboard.json", "icon.png", "data", WORDS_FILE, listing.FOLDER, "native"):
+            raise Refused("%s/%s is not part of an app (mooboard.json, icon.png, data/, native/, listing/, README.md, LICENSE)"
                           % (where, name))
     for name in ("mooboard.json", "icon.png"):
         if not os.path.isfile(os.path.join(base, name)):
@@ -1177,13 +1203,13 @@ def find_apps(root):
     for top in _visible(os.listdir(root)):
         if not os.path.isdir(os.path.join(root, top)) or top in NOT_APPS:
             continue
-        if top not in CATEGORIES + (THEMES,):
+        if top not in CATEGORIES + LOOKS:
             raise Refused("%s is not a category (%s)" % (top, ", ".join(CATEGORIES)))
         for folder in _visible(os.listdir(os.path.join(root, top))):
             if os.path.isdir(os.path.join(root, top, folder)):
                 apps.append((top, folder))
     # looks last, so every older app's icon keeps its place in icons2.bin
-    return sorted(apps, key=lambda a: ((CATEGORIES + (THEMES,)).index(a[0]), a[1]))
+    return sorted(apps, key=lambda a: ((CATEGORIES + LOOKS).index(a[0]), a[1]))
 
 
 def led_strip(root, category, folder, shown):
@@ -1217,6 +1243,78 @@ def index2_bytes(rows, generated, events=None, native_floor=None, parts=None, th
     if native_floor:
         index["nativeFloor"] = native_floor
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def met_by_index2(least):
+    """whether the newest board that reads index2.json is new enough for this minFirmware"""
+    return firmware_floor(least) <= firmware_floor(INDEX2_NEWEST)
+
+
+def index3_alone(category, least):
+    """whether a look is for index3.json's boards only: a calendar theme, or one for a newer firmware"""
+    return category == CALENDARS or not met_by_index2(least)
+
+
+def theme_of(app_id, category):
+    return "clock" if app_id in FACE_APPS else THEME_OF.get(category)
+
+
+def index3_row(row, man, icons, icon, led):
+    """a row of index3.json, its icons put in `icons`: index2's row, with what a native package adds to it"""
+    code = man.get("native")
+    out = {}
+    for key, value in row.items():
+        if key in ("icon", "led", "draw") or (code is not None and key == "runtime"):
+            continue
+        out[key] = value
+        if code is None:
+            continue
+        if key == "uses":
+            out["runtime"] = RUNTIMES["native1"]
+            if code["moved"]:
+                out["moved"] = code["moved"]
+        elif key == "size":
+            out["use"] = code["use"]
+    out["icon"] = _slice(icons, icon)
+    if led is not None:
+        out["led"] = _slice(icons, led)
+    out["draw"] = row["draw"]
+    theme = theme_of(row["id"], row["category"])
+    if theme:
+        out["theme"] = theme
+    return out
+
+
+def _slice(icons, picture):
+    """a picture's place in icons2.bin or icons3.bin, once it is added at the end"""
+    at = {"offset": len(icons), "length": len(picture), "sha256": hashlib.sha256(picture).hexdigest()}
+    icons += picture
+    return at
+
+
+def index3_bytes(rows, generated, events=None, native_floor=None, parts=None):
+    categories = CATEGORIES + tuple(top for top in LOOKS if any(r["category"] == top for r in rows))
+    if len(categories) > CATEGORIES_MAX:
+        raise Refused("index3.json has %d categories, over the %d a board reads" % (len(categories), CATEGORIES_MAX))
+    index = {"format": 3, "stamp": generated, "categories": list(categories), "apps": rows}
+    if parts:
+        index["parts"] = parts
+    if events:
+        index["seasonal"] = events
+    if native_floor:
+        index["nativeFloor"] = native_floor
+    return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+BUNDLE3 = "bundle3.bin"
+
+
+def bundle3_bytes(files):
+    """bundle3.bin: "MBCAT3\\n", then each file as "<name> <length>\\n" and its bytes, with nothing after the last"""
+    out = bytearray(b"MBCAT3\n")
+    for name in ("index3.json", "index3.sig", "icons3.bin", "cores.json", "cores.sig"):
+        out += b"%s %d\n" % (name.encode(), len(files[name])) + files[name]
+    return bytes(out)
 
 
 def cores_bytes(rows, generated):
@@ -1284,7 +1382,8 @@ def check_generated(generated, previous=None, now=None):
                       % (generated, previous))
 
 
-SIGNED = (("index.json", "index.sig"), ("index2.json", "index2.sig"), ("cores.json", "cores.sig"))
+SIGNED = (("index.json", "index.sig"), ("index2.json", "index2.sig"), ("index3.json", "index3.sig"),
+          ("cores.json", "cores.sig"))
 
 
 def check_floor(floor):
@@ -1304,6 +1403,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
     check_generated(generated, previous, now)
     cores, packages = build_cores(root, previous_cores, say)
     rows, rows2, icons2, seen, listed_apps, natives, parts, themes = [], [], bytearray(), set(), {}, [], [], []
+    rows3, parts3, icons3 = [], [], bytearray()
+    waiting, face_ids = faces.waiting(root), []
     for category, folder in find_apps(root):
         try:
             man, icon, package, boards, count, words = load_app(root, category, folder, floor, native)
@@ -1316,7 +1417,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             if shown is not None:
                 listed_apps[held.man["id"]] = shown
             continue
-        if category == THEMES and "native" not in man:
+        if category in LOOKS and "native" not in man:
             raise Refused("%s/%s: a look is a native app" % (category, folder))
         if man["id"] in seen:
             raise Refused("two apps have the id %s" % man["id"])
@@ -1327,6 +1428,11 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             raise Refused("%s names api %d, and no public firmware reads api yet; build with --seam-public once one "
                           "does" % (man["id"], man["api"]))
         shown = listing.check(os.path.join(root, category, folder), man, icon, category, "%s/%s" % (category, folder))
+        if man["uses"] == faces.USES:
+            face_ids.append(man["id"])
+            if man["id"] in waiting:   # checked as the others are, and in no list
+                say("waiting: %s/%s" % (category, folder))
+                continue
         if shown is not None:
             listed_apps[man["id"]] = shown
         led = led_strip(root, category, folder, shown)
@@ -1337,6 +1443,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             code = man["native"]
             draw["ram"] = budgets.RAM_BASE_RENDERER + code["text"] + code["data"] + code["bss"]
             natives.append(man)
+        if man["uses"] == faces.USES:   # unpacked in psram while it shows
+            draw["ram"] = budgets.RAM_BASE_RENDERER + man["unpacked"]
         over = budgets.check(draw, len(package), boards, "%s/%s" % (category, folder), man["uses"])
         if over:
             raise Refused(over)
@@ -1347,6 +1455,14 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         row.update(boards=boards, file=name, size=len(package), sha256=hashlib.sha256(package).hexdigest())
         if "part" in man:   # the built-in app a native part draws for u1228
             row["part"] = man["part"]
+        if man["uses"] == faces.USES:   # no board that reads index2 draws one
+            rows3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
+            say("%s/%s: %s, %d bytes, %d entries" % (category, folder, name, len(package), count))
+            continue
+        if category in LOOKS and index3_alone(category, man["minFirmware"]):
+            rows3.append(index3_row(dict(row, runtime=RUNTIMES["native1"], draw=draw), man, icons3, icon, led))
+            say("%s/%s: %s, %d bytes, %d entries, index3 alone" % (category, folder, name, len(package), count))
+            continue
         hosted = {}
         if words is not None:
             file = "%s-%s.words" % (man["id"], man["version"])
@@ -1360,17 +1476,23 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             row["cores"] = dict(sorted(man["cores"].items()))
         if man["uses"] in RUNTIMES:
             row["runtime"] = RUNTIMES[man["uses"]]
-        row["icon"] = {"offset": len(icons2), "length": len(icon), "sha256": hashlib.sha256(icon).hexdigest()}
-        icons2 += icon
+        row["icon"] = _slice(icons2, icon)
         if led is not None:
-            row["led"] = {"offset": len(icons2), "length": len(led), "sha256": hashlib.sha256(led).hexdigest()}
-            icons2 += led
+            row["led"] = _slice(icons2, led)
         row["draw"] = draw   # index2's alone, so index.json's contract stays as it was
         (parts if "part" in man else themes if category == THEMES else rows2).append(row)
+        row3 = None
+        if ("native" not in man or "part" in man) and os.path.isdir(os.path.join(root, category, folder, native_apps.NATIVE_DIR)):
+            row3 = load_moved(root, category, folder, man, floor, native, key, say, packages, natives, icons3, led)
+        (parts3 if "part" in man else rows3).append(row3 or index3_row(row, man, icons3, icon, led))
         say("%s/%s: %s, %d bytes, %d entries" % (category, folder, name, len(package), count))
         least = json.loads(_read(os.path.join(root, category, folder, "mooboard.json"))).get("minFirmware")
         if least is not None and least != man.get("minFirmware"):
             say("floor: %s %s from %s to %s" % (man["name"], man["version"], least, man["minFirmware"]))
+    faces.check_waiting(root, face_ids, sys.modules[__name__])
+    if key:
+        say("clock faces: %d, each one what the pinned firmware makes" % faces.verify(
+            root, native.firmware or os.environ.get("PW_FIRMWARE"), sys.modules[__name__]))
     import seasonal
     events, event_packages = seasonal.build_events(root, generated, say)
     for row in events:
@@ -1400,13 +1522,18 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
                             (listed, "cores.json", CORES_CAP)):
         if len(body) > cap:
             raise Refused("%s is %d bytes, over %d KB" % (file, len(body), cap >> 10))
+    index3 = index3_bytes(rows3, generated, events, native_floor, parts3)
+    if len(rows3) > APPS3_MAX or len(index3) > INDEX3_CAP:
+        raise Refused("index3.json is %d apps and %d bytes, over %d apps or %d KB" % (
+            len(rows3), len(index3), APPS3_MAX, INDEX3_CAP >> 10))
     check_listings_top(root, listed_apps)
-    bodies = {"index.json": index, "index2.json": index2, "cores.json": listed, "icons2.bin": bytes(icons2)}
+    bodies = {"index.json": index, "index2.json": index2, "index3.json": index3, "cores.json": listed,
+              "icons2.bin": bytes(icons2), "icons3.bin": bytes(icons3)}
     signatures = {sig: sign(openssl, key, bodies[file]) for file, sig in SIGNED} if key else {}
     os.makedirs(out, exist_ok=True)
     kept = {r["file"] for r in cores}
     for name in os.listdir(out):
-        if (name.endswith((".mooboard", ".words")) or name in bodies or name in dict(SIGNED).values()
+        if (name.endswith((".mooboard", ".words")) or name in bodies or name in dict(SIGNED).values() or name == BUNDLE3
                 or (name.endswith(".core") and name not in kept)):
             os.remove(os.path.join(out, name))
     for name, package in sorted(packages.items()):
@@ -1419,23 +1546,62 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         with open(os.path.join(out, name), "wb") as f:
             f.write(signature[0])
         say("%s: signed with the key %s" % (name, signature[1]))
+    if signatures:
+        bundle3 = bundle3_bytes(dict(bodies, **{name: signature[0] for name, signature in signatures.items()}))
+        with open(os.path.join(out, BUNDLE3), "wb") as f:
+            f.write(bundle3)
+        say("%s: %d bytes" % (BUNDLE3, len(bundle3)))
     say("index.json: %d apps, %d bytes, sha256 %s" % (len(rows), len(index), hashlib.sha256(index).hexdigest()))
     say("index2.json: %d apps, %d parts, %d themes, %d bytes, sha256 %s" % (
         len(rows2), len(parts), len(themes), len(index2), hashlib.sha256(index2).hexdigest()))
+    say("index3.json: %d apps, %d moved, %d parts, %d bytes, sha256 %s" % (
+        len(rows3), sum("moved" in r for r in rows3), len(parts3), len(index3), hashlib.sha256(index3).hexdigest()))
     say("cores.json: %d cores, %d bytes, sha256 %s" % (len(cores), len(listed), hashlib.sha256(listed).hexdigest()))
     return index
 
 
+def load_moved(root, category, folder, app, floor, native, key, say, packages, natives, icons, led):
+    """index3.json's row for an app that left the firmware, or for a part's newer version, its package added to `packages` + None while it is held"""
+    import native as native_apps
+    where = "%s/%s/%s" % (category, folder, native_apps.NATIVE_DIR)
+    try:
+        man, icon, package, boards, count, _ = native_apps.load(root, category, folder, sys.modules[__name__], floor,
+                                                               native, app)
+    except Held as held:
+        if key:
+            raise Refused("%s is held: pack it before a signed build" % where)
+        say("held: %s" % held)
+        return None
+    code = man["native"]
+    draw = budgets.estimate(os.path.join(root, category, folder), man, package, where)
+    draw["ram"] = budgets.RAM_BASE_RENDERER + code["text"] + code["data"] + code["bss"] + \
+        sum(f["bytes"] for f in code["files"] or ())   # in psram while it runs
+    over = budgets.check(draw, len(package), boards, where, man["uses"])
+    if over:
+        raise Refused(over)
+    name = "%s-%s.mooboard" % (man["id"], man["version"])
+    if code["moved"]:
+        native_apps.check_finished(package, name, sys.modules[__name__])
+    packages[name] = package
+    natives.append(man)
+    row = {k: man[k] for k in ("id", "name", "category", "by", "description", "version", "uses", "minFirmware")}
+    row.update(boards=boards, file=name, size=len(package), sha256=hashlib.sha256(package).hexdigest(), draw=draw)
+    if "part" in man:
+        row["part"] = man["part"]
+    say("%s: %s, %d bytes, %d entries" % (where, name, len(package), count))
+    return index3_row(row, man, icons, icon, led)
+
+
 def listings_rows(root):
     """every app's listing row by id, checked (listing.py)"""
-    rows = {}
+    rows, waiting = {}, faces.waiting(root)
     for category, folder in find_apps(root):
         try:
             man, icon = load_app(root, category, folder)[:2]
         except Held as held:
             man, icon = held.man, held.icon
         shown = listing.check(os.path.join(root, category, folder), man, icon, category, "%s/%s" % (category, folder))
-        if shown is not None:
+        if shown is not None and not (man.get("uses") == faces.USES and man["id"] in waiting):
             rows[man["id"]] = shown
     return rows
 

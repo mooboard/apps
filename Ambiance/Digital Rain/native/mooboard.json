@@ -1,0 +1,34 @@
+{
+  "format": 4,
+  "id": "digital-rain",
+  "name": "Digital Rain",
+  "version": "2.0.0",
+  "by": "mooboard",
+  "description": "Columns of glowing code falling down.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "color",
+      "type": "color",
+      "label": "Color",
+      "default": "#22FF66"
+    },
+    {
+      "key": "speed",
+      "type": "choice",
+      "label": "Speed",
+      "default": "Normal",
+      "options": [
+        "Slow",
+        "Normal",
+        "Fast"
+      ]
+    }
+  ]
+}

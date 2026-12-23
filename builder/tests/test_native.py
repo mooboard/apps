@@ -428,8 +428,8 @@ class LooksTest(unittest.TestCase):
                 spec = json.loads(read(os.path.join(source, "package.json")))
                 if spec["version"] != man["version"]:
                     continue   # that checkout has another version of it
-                self.assertEqual({k: spec[k] for k in ("id", "name", "by", "description", "category", "minFirmware")},
-                                 {k: man[k] for k in ("id", "name", "by", "description", "category", "minFirmware")})
+                self.assertEqual({k: spec[k] for k in ("id", "name", "by", "description", "category")},
+                                 {k: man[k] for k in ("id", "name", "by", "description", "category")})
                 self.assertEqual(read(os.path.join(source, "icon.png")),
                                  read(os.path.join(LOOKS, folder, "icon.png")))
         self.assertTrue(self.IDS <= seen, self.IDS - seen)
