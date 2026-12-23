@@ -912,7 +912,7 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
             if row.get("category") not in three["categories"]:
                 raise Refused("%s: its category is not the index's" % where)
             if row.get("runtime") != RUNTIME:
-                apart = ("icon", "led", "theme")
+                apart = ("icon", "led", "theme", "about")
                 if {k: v for k, v in row.items() if k not in apart} != {k: v for k, v in was.items() if k not in apart}:
                     raise Refused("%s: its row is not index2.json's" % where)
                 continue
