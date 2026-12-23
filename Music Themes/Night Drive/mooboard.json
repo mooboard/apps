@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "night-drive",
+  "name": "Night Drive",
+  "version": "1.0.1",
+  "by": "mooboard",
+  "description": "Lyrics on highway signs you drive toward.",
+  "category": "Music Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}

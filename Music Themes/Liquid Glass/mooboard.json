@@ -1,0 +1,15 @@
+{
+  "format": 4,
+  "id": "liquid-glass",
+  "name": "Liquid Glass",
+  "version": "1.0.1",
+  "by": "mooboard",
+  "description": "A drop of clear glass drifts along the words as they are sung.",
+  "category": "Music Themes",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ]
+}
