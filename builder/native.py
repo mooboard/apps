@@ -7,7 +7,9 @@ An app folder is native when its mooboard.json is format 4 with "runtime": "nati
   icon.png        32x32, as every app
   app.mbnp        the signed package (the firmware's tools/native_pkg.py), or none when native.json names a source
   native.json     {"source": "native-apps/<id>", "firmware": "<sha it was built from>", "sha256": "<app.mbnp's>"}
-                  or {"source", "held": true} until pack writes the signed app.mbnp (build.py Held)
+                  or {"source", "held": true} until pack writes the signed app.mbnp (build.py Held). A held one may name
+                  the "firmware" commit pack must build, and "was", the version that commit gives it, when an older code
+                  goes out under a new version (looks.py back)
   data/, listing/, README.md, LICENSE as any app, and data/<Font>-OFL.txt, the license of a font its code carries
 
 The package goes out as mooboard.json, icon.png, app.mbnp, then data/ by name, and its index2.json row carries
@@ -333,7 +335,9 @@ def read_record(base, where, build):
         record = json.loads(build._read(path).decode("utf-8"), object_pairs_hook=build._unique)
     except ValueError:
         raise build.Refused("%s/%s is not valid JSON" % (where, RECORD))
-    if (not isinstance(record, dict) or set(record) - {"source", "firmware", "sha256", "held"}
+    if (not isinstance(record, dict) or set(record) - {"source", "firmware", "sha256", "held", "was"}
+            or ("was" in record and (not isinstance(record["was"], str) or not build.SEMVER.fullmatch(record["was"])
+                                     or "firmware" not in record))
             or record.get("held", True) is not True or ("held" in record and "sha256" in record)
             or not isinstance(record.get("source"), str)
             or not re.fullmatch(r"native-apps/[a-z0-9-]{1,32}", record["source"])
@@ -352,7 +356,8 @@ def firmware_sha(firmware, source):
         if result.returncode:
             raise Refused("git %s in %s failed" % (args[0], firmware))
         return result.stdout.decode().strip()
-    spec = json.loads(open(os.path.join(firmware, source, "package.json"), encoding="utf-8").read())
+    with open(os.path.join(firmware, source, "package.json"), encoding="utf-8") as f:
+        spec = json.load(f)
     paths = [source] + list(spec["sources"]) + ["native-apps/kit", "lib/pw_native", "tools/native_pkg.py"]
     if git("status", "--porcelain", "--", *paths):
         raise Refused("the firmware repo has changes in the package's sources; commit them first")
@@ -369,16 +374,22 @@ def build_source(man, record, where, options):
     if spec.get("id") != man["id"] or spec.get("version") != man["version"]:
         raise Refused("%s/package.json is %s %s, not %s %s" % (record["source"], spec.get("id"), spec.get("version"),
                                                               man["id"], man["version"]))
-    loader = importlib.util.spec_from_file_location("firmware_native_pkg",
-                                                    os.path.join(options.firmware, "tools", "native_pkg.py"))
+    tools = os.path.join(os.path.abspath(options.firmware), "tools")
+    loader = importlib.util.spec_from_file_location("firmware_native_pkg", os.path.join(tools, "native_pkg.py"))
     packer = importlib.util.module_from_spec(loader)
-    loader.loader.exec_module(packer)
-    packer.sign = lambda body, key: sign(body, key, options.openssl)   # openssl in place of python's cryptography
+    path, had = list(sys.path), set(sys.modules)
     try:
+        loader.loader.exec_module(packer)
+        packer.sign = lambda body, key: sign(body, key, options.openssl)   # openssl in place of python's cryptography
         blob, _stack = packer.build_folder(os.path.join(options.firmware, record["source"]), options.key)
-    except packer.Refused as refused:
+        fonts = {name[len("data/"):]: body for name, body in packer.font_licenses(spec)}
+    except getattr(packer, "Refused", Refused) as refused:
         raise Refused("%s: native_pkg.py refused, %s" % (where, refused))
-    fonts = {name[len("data/"):]: body for name, body in packer.font_licenses(spec)}
+    finally:   # the next look may be from another commit, with its own native_stack.py
+        sys.path[:] = path
+        for name in set(sys.modules) - had:
+            if (getattr(sys.modules[name], "__file__", None) or "").startswith(tools + os.sep):
+                del sys.modules[name]
     return blob, sha, fonts
 
 
@@ -662,6 +673,28 @@ def board_check(dist, board=None, openssl="openssl", order=None):
 
 # ---- the command ----------------------------------------------------------------------------------------------------
 
+def clone_at(firmware, commit, to):
+    for args in (["clone", "-q", "--shared", "--no-checkout", os.path.abspath(firmware), to],
+                 ["-C", to, "checkout", "-q", "--detach", commit]):
+        result = subprocess.run(["git"] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode:
+            raise Refused("the firmware repo has no commit %s (%s)" % (commit[:9], result.stderr.decode().strip()))
+    return to
+
+
+def restamp(clone, source, was, version):
+    """an older code's package.json under a new version, committed in the throwaway clone"""
+    path = os.path.join(clone, source, "package.json")
+    with open(path, encoding="utf-8") as f:
+        spec = json.load(f)
+    if spec["version"] != was:
+        raise Refused("%s/package.json is %s, not %s" % (source, spec["version"], was))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(json.dumps(dict(spec, version=version), indent=2) + "\n")
+    subprocess.run(["git", "-C", clone, "-c", "user.name=store", "-c", "user.email=store@localhost", "commit", "-qam",
+                    version], check=True)
+
+
 def pack(app, firmware, key, openssl="openssl"):
     """app.mbnp and native.json for an app folder from its source in the firmware repo"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -674,8 +707,16 @@ def pack(app, firmware, key, openssl="openssl"):
     record = read_record(base, where, build)
     if record is None:
         raise Refused('%s needs native.json with {"source": "native-apps/<id>"}' % where)
-    options = Options(openssl=openssl, firmware=firmware, key=key)
-    blob, sha, fonts = build_source(man, record, where, options)
+    at = record.get("firmware") if "held" in record else None
+    scratch = tempfile.mkdtemp()
+    try:
+        if at:   # that commit and no other, cloned aside so no checkout has to be on it
+            firmware = clone_at(firmware, at, os.path.join(scratch, "firmware"))
+        if "was" in record:
+            restamp(firmware, record["source"], record["was"], man["version"])
+        blob, sha, fonts = build_source(man, record, where, Options(openssl=openssl, firmware=firmware, key=key))
+    finally:
+        shutil.rmtree(scratch)
     info = check_code(blob, man, where, Options(openssl=openssl))   # the store's key and no other
     with open(os.path.join(base, CODE), "wb") as f:
         f.write(blob)
@@ -687,7 +728,8 @@ def pack(app, firmware, key, openssl="openssl"):
         os.makedirs(data, exist_ok=True)
         with open(os.path.join(data, name), "wb") as f:
             f.write(license_text)
-    record = {"source": record["source"], "firmware": sha, "sha256": hashlib.sha256(blob).hexdigest()}
+    record = dict({"source": record["source"], "firmware": at or sha, "sha256": hashlib.sha256(blob).hexdigest()},
+                  **({"was": record["was"]} if "was" in record else {}))
     with open(os.path.join(base, RECORD), "w") as f:
         f.write(json.dumps(record, indent=2) + "\n")
     return blob, info, sha
@@ -698,7 +740,8 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("pack", help="build an app's app.mbnp from the firmware repo and sign it")
     p.add_argument("apps", nargs="+", help="the apps' folders, Category/Name")
-    p.add_argument("--firmware", required=True, help="the firmware repo at the commit to build from")
+    p.add_argument("--firmware", required=True, help="the firmware repo: at the commit to build from, or any "
+                                                              "with the commit a held app's native.json names")
     p.add_argument("--key", required=True, help="the store's native key (PEM), never in this repo")
     p.add_argument("--openssl", default="openssl")
     c = sub.add_parser("boardcheck", help="check the native rows of a built dist as a board's install does")

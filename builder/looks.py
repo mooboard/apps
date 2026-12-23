@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Updates to the music looks, each on its own: prepared from a firmware commit, picked for a release, and taken back.
+
+  looks.py prep neon-sign --firmware-git REPO --commit SHA --picture look.png [--notes TEXT] [--date YYYY-MM-DD]
+      writes Music Themes/<Name>/ from the firmware's native-apps/<id> at that commit: its name, version, words, and icon,
+      the simulator's look.png, and native.json with that commit and "held". A new name moves the folder
+  looks.py pick night-drive neon-sign --from BRANCH
+      takes those looks from a branch where they are prepared, and leaves every other one as it is here
+  looks.py back neon-sign --to COMMIT
+      the look as it was at COMMIT, one version up from the one here, as boards never go down a version
+  looks.py same DIST --live DIR --but neon-sign ...
+      checks a build against the Store that is live: but for the looks named, every row, package, and icon is the same
+
+prep, pick, and back also write listings.json, and stage the look's folder. A held look is signed by native.py pack, which builds the commit
+native.json names. Python 3 standard library, git, and openssl only.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build  # noqa: E402
+import listing  # noqa: E402
+import native  # noqa: E402
+
+FOLDER = build.THEMES
+
+
+def git(repo, *args, binary=False):
+    result = subprocess.run(["git", "-C", repo] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        raise build.Refused("git %s in %s failed: %s" % (args[0], repo, result.stderr.decode().strip()))
+    return result.stdout if binary else result.stdout.decode()
+
+
+def write(path, body):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(body if isinstance(body, bytes) else body.encode())
+
+
+def dump(value):
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
+def looks(root):
+    """each look's folder name by its id"""
+    top, out = os.path.join(root, FOLDER), {}
+    for folder in sorted(os.listdir(top)) if os.path.isdir(top) else []:
+        path = os.path.join(top, folder, "mooboard.json")
+        if os.path.isfile(path):
+            out[json.loads(build._read(path))["id"]] = folder
+    return out
+
+
+def settle(root):
+    """a Mac may keep a folder's old letter case after a switch of branches: each look's folder gets its own name again"""
+    top = os.path.join(root, FOLDER)
+    for folder in looks(root).values():
+        name = manifest(root, folder)["name"]
+        if name != folder and name.lower() == folder.lower():
+            os.rename(os.path.join(top, folder), os.path.join(top, folder + ".tmp"))
+            os.rename(os.path.join(top, folder + ".tmp"), os.path.join(top, name))
+
+
+def manifest(root, folder):
+    return json.loads(build._read(os.path.join(root, FOLDER, folder, "mooboard.json")))
+
+
+def replace(root, old, new, files):
+    """the look's folder is these files and no others, under its new name, staged + git on a Mac passes over a rename that
+    changes letter case alone, so the old one leaves the index first"""
+    if old is not None:
+        shutil.rmtree(os.path.join(root, FOLDER, old))
+        git(root, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", "%s/%s" % (FOLDER, old), "%s/%s" % (FOLDER, new))
+    for path, body in files.items():
+        write(os.path.join(root, FOLDER, new, path), body)
+    git(root, "add", "--", "%s/%s" % (FOLDER, new))
+
+
+def write_listings(root):
+    write(os.path.join(root, listing.TOP), listing.top_bytes(build.listings_rows(root)))
+
+
+def readme(man):
+    return "# %s\n\n%s\n\nA music theme. Pick it in the mooboard app, on Media.\n" % (man["name"], man["description"])
+
+
+def history(old, version, date, notes):
+    """what's new with this version first + a fix (the third number) keeps the entry it has"""
+    short = ".".join(version.split(".")[:2])
+    if old and old[0]["version"] == short:
+        return old
+    if not date or (old and not notes):
+        raise build.Refused("%s is a new entry in what's new: give --date and --notes" % short)
+    return [{"version": short, "date": date, "notes": notes or "First release."}] + old
+
+
+def prep(root, app_id, repo, commit, picture, notes=None, date=None):
+    sha = git(repo, "rev-parse", commit + "^{commit}").strip()
+    source = "native-apps/" + app_id
+    spec = json.loads(git(repo, "show", "%s:%s/package.json" % (sha, source)))
+    if spec["id"] != app_id or spec["category"] != FOLDER:
+        raise build.Refused("%s at %s is no look" % (source, sha[:9]))
+    had = looks(root).get(app_id)
+    old = []
+    if had is not None:
+        now = manifest(root, had)
+        record = json.loads(build._read(os.path.join(root, FOLDER, had, native.RECORD)))
+        higher = build.order(spec["version"]) > build.order(now["version"])
+        if not higher and not (record.get("held") and spec["version"] == now["version"]):
+            raise build.Refused("%s is %s there, not above the %s here" % (app_id, spec["version"], now["version"]))
+        old = json.loads(build._read(os.path.join(root, FOLDER, had, "listing", "history.json")))
+    man = {"format": 4, "id": app_id, "name": spec["name"], "version": spec["version"], "by": spec["by"],
+           "description": spec["description"], "category": FOLDER, "runtime": native.RUNTIME, "arch": "esp32s3",
+           "minFirmware": spec["minFirmware"], "boards": ["s3"]}
+    replace(root, had, spec["name"], {
+        "mooboard.json": dump(man), "README.md": readme(man),
+        "icon.png": git(repo, "show", "%s:%s/icon.png" % (sha, source), binary=True),
+        native.RECORD: dump({"source": source, "firmware": sha, "held": True}),
+        "listing/look.png": build._read(picture),
+        "listing/history.json": dump(history(old, spec["version"], date, notes))})
+    write_listings(root)
+    return "%s: %s %s from %s" % (app_id, man["name"], man["version"], sha[:9])
+
+
+def tree(root, ref, folder):
+    """a look's files at `ref`"""
+    where = "%s/%s" % (FOLDER, folder)
+    names = git(root, "ls-tree", "-r", "-z", "--name-only", ref, "--", where).split("\0")
+    return {name[len(where) + 1:]: git(root, "show", "%s:%s" % (ref, name), binary=True) for name in names if name}
+
+
+def looks_at(root, ref):
+    out = {}
+    for name in git(root, "ls-tree", "-z", "--name-only", ref, "--", FOLDER + "/").split("\0"):
+        if name:
+            out[json.loads(git(root, "show", "%s:%s/mooboard.json" % (ref, name)))["id"]] = name[len(FOLDER) + 1:]
+    return out
+
+
+def pick(root, ids, ref):
+    there, here, said = looks_at(root, ref), looks(root), []
+    for app_id in ids:
+        if app_id not in there:
+            raise build.Refused("%s has no %s" % (ref, app_id))
+    for app_id in ids:
+        replace(root, here.get(app_id), there[app_id], tree(root, ref, there[app_id]))
+        man = manifest(root, there[app_id])
+        said.append("%s: %s %s" % (app_id, man["name"], man["version"]))
+    write_listings(root)
+    return said
+
+
+def back(root, app_id, ref):
+    here, there = looks(root).get(app_id), looks_at(root, ref).get(app_id)
+    if here is None or there is None:
+        raise build.Refused("%s is not a look here and at %s" % (app_id, ref))
+    now, files = manifest(root, here), tree(root, ref, there)
+    man, record = json.loads(files["mooboard.json"]), json.loads(files[native.RECORD])
+    if "firmware" not in record:
+        raise build.Refused("%s at %s names no firmware commit" % (app_id, ref))
+    major, minor, fix = (int(n) for n in now["version"].split("."))
+    old = json.loads(files["listing/history.json"])
+    if [major, minor] != [int(n) for n in old[0]["version"].split(".")]:   # what's new starts at the version it has
+        old = json.loads(build._read(os.path.join(root, FOLDER, here, "listing", "history.json")))
+    was = record.get("was", man["version"])   # what the source calls itself, were it taken back twice
+    man["version"] = "%d.%d.%d" % (major, minor, fix + 1)
+    files.pop(native.CODE, None)
+    files.update({"mooboard.json": dump(man), "listing/history.json": dump(old), native.RECORD: dump(
+        {"source": record["source"], "firmware": record["firmware"], "was": was, "held": True})})
+    replace(root, here, there, files)
+    write_listings(root)
+    return "%s: %s %s, the code of %s at %s" % (app_id, man["name"], man["version"], was, record["firmware"][:9])
+
+
+def same(dist, live, but):
+    """what differs between a build and the live Store, by name + Refused for anything but the looks in `but`"""
+    def read(folder, name):
+        return build._read(os.path.join(folder, name))
+    new, old = (json.loads(read(folder, "index2.json")) for folder in (dist, live))
+    for key in set(new) | set(old):
+        if key not in ("stamp", "themes") and new.get(key) != old.get(key):
+            raise build.Refused("index2.json: %s is not the live Store's" % key)
+    if list(new) != list(old):
+        raise build.Refused("index2.json: its keys are not the live Store's")
+    for name, stamp in (("index.json", "generated"), ("cores.json", "stamp")):
+        a, b = (json.loads(read(folder, name)) for folder in (dist, live))
+        a.pop(stamp), b.pop(stamp)
+        if json.dumps(a) != json.dumps(b):
+            raise build.Refused("%s is not the live Store's" % name)
+    icons, had = read(dist, "icons2.bin"), read(live, "icons2.bin")
+    first = min([t["icon"]["offset"] for t in old.get("themes", [])] or [len(had)])
+    if icons[:first] != had[:first]:
+        raise build.Refused("icons2.bin: an app's icon is not the live Store's")
+    rows, was = ({t["id"]: t for t in index.get("themes", [])} for index in (new, old))
+    for app_id in sorted(set(rows) | set(was)):
+        if app_id in but:
+            continue
+        a, b = rows.get(app_id), was.get(app_id)
+        if a is None or b is None:
+            raise build.Refused("%s is %s, and it is not one of this release's" % (app_id, "gone" if a is None else "new"))
+        if {k: v for k, v in a.items() if k != "icon"} != {k: v for k, v in b.items() if k != "icon"} \
+                or a["icon"]["sha256"] != b["icon"]["sha256"]:
+            raise build.Refused("%s changed, and it is not one of this release's" % app_id)
+    for row in new["apps"] + new.get("parts", []) + new.get("themes", []):
+        body = read(dist, row["file"])
+        if hashlib.sha256(body).hexdigest() != row["sha256"] or len(body) != row["size"]:
+            raise build.Refused("%s is not its row's file" % row["file"])
+    said = []
+    for app_id in but:
+        if app_id not in rows:
+            raise build.Refused("%s is not in this build" % app_id)
+        a, b = rows[app_id], was.get(app_id)
+        if b is not None and build.order(a["version"]) <= build.order(b["version"]):
+            raise build.Refused("%s is %s, and the live Store has %s" % (app_id, a["version"], b["version"]))
+        said.append("%s: %s, %d B" % (app_id, "%s to %s" % (b["version"], a["version"]) if b else "new, " + a["version"], a["size"]))
+    kept = len(new["apps"]) + len(new.get("parts", [])) + len(rows) - len(but)
+    return said + ["%d other rows and packages are the live Store's" % kept]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("prep")
+    p.add_argument("id")
+    p.add_argument("--firmware-git", required=True)
+    p.add_argument("--commit", required=True)
+    p.add_argument("--picture", required=True)
+    p.add_argument("--notes")
+    p.add_argument("--date")
+    k = sub.add_parser("pick")
+    k.add_argument("ids", nargs="+")
+    k.add_argument("--from", dest="ref", required=True)
+    b = sub.add_parser("back")
+    b.add_argument("id")
+    b.add_argument("--to", dest="ref", required=True)
+    s = sub.add_parser("same")
+    s.add_argument("dist")
+    s.add_argument("--live", required=True, help="a folder with the live index.json, index2.json, icons2.bin, and cores.json")
+    s.add_argument("--but", nargs="*", default=[])
+    args = parser.parse_args(argv)
+    try:
+        if args.cmd != "same":
+            settle(ROOT)
+        if args.cmd == "prep":
+            said = [prep(ROOT, args.id, args.firmware_git, args.commit, args.picture, args.notes, args.date)]
+        elif args.cmd == "pick":
+            said = pick(ROOT, args.ids, args.ref)
+        elif args.cmd == "back":
+            said = [back(ROOT, args.id, args.ref)]
+        else:
+            said = same(args.dist, args.live, args.but)
+    except build.Refused as refused:
+        print("refused: %s" % refused, file=sys.stderr)
+        return 1
+    print("\n".join(said))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

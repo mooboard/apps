@@ -408,17 +408,15 @@ class ThemeTest(NativeCase):
 class LooksTest(unittest.TestCase):
     """the eight looks in this repo, by the firmware's package.json when its checkout has them"""
 
-    NAMES = {"big-word": "One big word", "word-pictures": "Word pictures", "flip-board": "Flip board",
-             "neon-sign": "Neon sign", "ride-the-wave": "Ride the wave", "bouncing-ball": "Bouncing ball",
-             "mixtape": "Mixtape", "night-drive": "Night drive"}
+    IDS = {"big-word", "word-pictures", "flip-board", "neon-sign", "ride-the-wave", "bouncing-ball", "mixtape", "night-drive"}
 
     def test_the_eight_are_here_with_plain_words(self):
-        seen = {}
+        seen = set()
         for folder in sorted(os.listdir(LOOKS)):
             if folder.startswith("."):
                 continue
             man = json.loads(read(os.path.join(LOOKS, folder, "mooboard.json")))
-            seen[man["id"]] = man["name"]
+            seen.add(man["id"])
             self.assertEqual("0.5.0", man["minFirmware"])
             notes = json.loads(read(os.path.join(LOOKS, folder, "listing", "history.json")))[0]["notes"]
             for words in (man["name"], man["description"], notes):
@@ -428,11 +426,13 @@ class LooksTest(unittest.TestCase):
             source = os.path.join(FIRMWARE, record["source"])
             if os.path.isfile(os.path.join(source, "package.json")):
                 spec = json.loads(read(os.path.join(source, "package.json")))
+                if spec["version"] != man["version"]:
+                    continue   # that checkout has another version of it
                 self.assertEqual({k: spec[k] for k in ("id", "name", "by", "description", "category", "minFirmware")},
                                  {k: man[k] for k in ("id", "name", "by", "description", "category", "minFirmware")})
                 self.assertEqual(read(os.path.join(source, "icon.png")),
                                  read(os.path.join(LOOKS, folder, "icon.png")))
-        self.assertEqual(self.NAMES, seen)
+        self.assertTrue(self.IDS <= seen, self.IDS - seen)
 
 
 @unittest.skipUnless(os.path.isfile(os.path.join(SPORTS, "app.mbnp")), "no Sports package in this checkout")
