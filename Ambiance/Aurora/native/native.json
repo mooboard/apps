@@ -1,5 +1,5 @@
 {
   "source": "native-apps/aurora",
   "firmware": "c5ac93fab4cb755d5b6467dd3c2f08ef4e59d390",
-  "held": true
+  "sha256": "86b555f6d1990d459ba81cfc136318855f73e351b77cf91579ad064f36cdc417"
 }

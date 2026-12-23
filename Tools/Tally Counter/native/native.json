@@ -1,5 +1,5 @@
 {
   "source": "native-apps/tally-counter",
   "firmware": "c5ac93fab4cb755d5b6467dd3c2f08ef4e59d390",
-  "held": true
+  "sha256": "65e152b94d5395ec3fbea9c5dee0c9c5ab05878f30d5d68d4141f865654ea63c"
 }

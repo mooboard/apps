@@ -1,5 +1,5 @@
 {
   "source": "native-apps/lava-lamp",
   "firmware": "c5ac93fab4cb755d5b6467dd3c2f08ef4e59d390",
-  "held": true
+  "sha256": "9f10dff924a9857a389be500977eca98ef222c6bb3c61a774adfe51648810523"
 }
