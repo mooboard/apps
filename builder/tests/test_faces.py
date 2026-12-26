@@ -1,4 +1,5 @@
 """Clock faces as data (the firmware's docs/face-packages.md): packed by the firmware's own kit, in index3.json alone"""
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -9,6 +10,7 @@ import shutil
 import struct
 import sys
 import tempfile
+import types
 import unittest
 import unittest.mock as mock
 import zipfile
@@ -29,8 +31,12 @@ FIRMWARE = os.environ.get("PW_FACE_FIRMWARE") or os.environ.get("PW_FIRMWARE") o
     os.path.join(os.path.dirname(REPO), "v050-face-packages")
 KIT = os.path.isfile(os.path.join(FIRMWARE, "tools", "faces", "build.py")) and \
     all(importlib.util.find_spec(n) for n in ("numpy", "PIL"))
-# the first eight on the owner's page, the only ones offered
-OFFERED = {"candle": "Candle", "night-train": "Night Train", "clay": "Clay", "long-shadow": "Long Shadow",
+# the first eight on the owner's page and the fourteen of 0.5.0-alpha.3, the only ones offered
+SPOTTED = {"mercury": 2, "ribbon": 2, "clay": 2, "night-train": 1}   # how many spots 1.1.0 has
+OFFERED = {"bloom": "Bloom", "high-tide": "High Tide", "cut-out": "Cut Out", "wet-paint": "Wet Paint", "citrus": "Citrus",
+           "brush-ink": "Ink", "cross-stitch": "Cross Stitch", "sun-print": "Sun Print", "overprint": "Overprint",
+           "poster": "Poster", "paper-stack": "Paper Stack", "prism": "Prism", "loupe": "Loupe", "card": "Card",
+           "candle": "Candle", "night-train": "Night Train", "clay": "Clay", "long-shadow": "Long Shadow",
            "ribbon": "Ribbon", "mercury": "Mercury", "stained-glass": "Stained Glass", "night-windows": "Night Windows"}
 
 
@@ -125,7 +131,8 @@ class FacesTest(unittest.TestCase):
     # ---- the firmware it is built from -------------------------------------------------------------------------------
 
     KIT = """
-import pathlib
+import json, pathlib
+def spec(app_id): return json.loads(pathlib.Path(__file__ + ".json").read_text())
 class Face:
     def __init__(self, body): self.body = body
     def bytes(self): return self.body
@@ -134,10 +141,11 @@ def face(app_id): return Face(pathlib.Path(__file__ + ".bin").read_bytes())
 def icon(app_id, body): return pathlib.Path(__file__ + ".png").read_bytes()
 """
 
-    def make(self, repo, body, icon):
+    def make(self, repo, body, icon, **spec):
         """a firmware repo whose kit makes this face"""
+        spec = json.dumps(dict({"id": "star-clock", "name": "Star Clock", "version": "1.0.0"}, **spec)).encode()
         os.makedirs(os.path.join(repo, "tools", "faces"), exist_ok=True)
-        for name, text in (("build.py", self.KIT.encode()), ("build.py.bin", body), ("build.py.png", icon)):
+        for name, text in (("build.py", self.KIT.encode()), ("build.py.bin", body), ("build.py.png", icon), ("build.py.json", spec)):
             with open(os.path.join(repo, "tools", "faces", name), "wb") as f:
                 f.write(text)
 
@@ -193,6 +201,166 @@ def icon(app_id, body): return pathlib.Path(__file__ + ".png").read_bytes()
         refused("Star Clock/data/face.bin is not the one the pinned firmware makes", tree(later, waiting="star-clock"))
         self.make(repo, body, icon + b"x")
         refused("Star Clock/icon.png is not the one", tree(self.commit(repo)))
+        # the firmware's face moved on to spots, and this one has none
+        self.make(repo, body, icon, version="1.1.0", **self.SPOTS)
+        later = self.commit(repo)
+        refused('Star Clock: version is "1.1.0" in the pinned firmware, not "1.0.0"', tree(later))
+        both = self.newer(body)
+        for name in ("", "newer/"):
+            both.write(self.BASE + name + "face.json", json.dumps({"source": "clock-faces/star-clock", "firmware": later,
+                                                                   "sha256": hashlib.sha256(body).hexdigest()}))
+        both.write("faces-firmware.txt", later)
+        self.assertEqual("1.1.0", self.index(signed(both))["newer"][0]["version"])
+        old = dict(man(version="1.1.0", minFirmware="0.5.0-alpha.3"), spots=[{"key": "topRight", "box": [104, 0, 24, 9]}], slide=9)
+        both.write(self.BASE + "newer/mooboard.json", json.dumps(old))
+        refused("Star Clock/newer: spots is", both)
+        # packing it again takes where they are from the firmware, and nothing else of its words
+        made = types.SimpleNamespace(stats={"body": 1})
+        kit = faces.kit(repo)
+        kit.walk, face = lambda body: (1.0, 0, 1.0), kit.face
+        kit.face = lambda app_id: types.SimpleNamespace(bytes=face(app_id).bytes, stats=made.stats)
+        with mock.patch.object(faces, "kit", lambda firmware: kit):
+            faces.pack(self.BASE + "newer", repo, build, both.root)
+        self.assertEqual(dict(old, **self.SPOTS), json.loads(read(os.path.join(both.root, self.BASE, "newer", "mooboard.json"))))
+        signed(both)
+
+    # ---- a version for newer boards ----------------------------------------------------------------------------------
+
+    SPOTS = {"spots": [{"key": "topRight", "box": [101, 2, 26, 9]}, {"key": "bottomRight", "box": [101, 21, 26, 9], "dark": True}],
+             "slide": 10}
+
+    def newer(self, body=None, **changes):
+        """a face at 1.0.0 with 1.1.0 beside it"""
+        body, own = data(b"newer lines") if body is None else body, data()
+        tree = self.tree(own)
+        new = dict(man(version="1.1.0", minFirmware="0.5.0-alpha.3"), **dict(self.SPOTS, **changes))
+        tree.write(self.BASE + "newer/mooboard.json", json.dumps({k: v for k, v in new.items() if v is not None}))
+        tree.write(self.BASE + "newer/icon.png", read(os.path.join(tree.root, self.BASE, "icon.png")))
+        tree.write(self.BASE + "newer/data/face.bin", body)
+        tree.write(self.BASE + "newer/face.json", json.dumps({"source": "clock-faces/star-clock", "firmware": "a" * 40,
+                                                              "sha256": hashlib.sha256(body).hexdigest()}))
+        return tree
+
+    def test_older_boards_keep_the_version_they_can_run(self):
+        out, before = self.newer().build(), self.tree(data()).build()
+        three, was = self.index(out), self.index(before)
+        self.assertEqual(was["apps"], three["apps"])   # what 0.5.0-alpha.2 reads, row for row
+        self.assertEqual(read(os.path.join(before, "star-clock-1.0.0.mooboard")), read(os.path.join(out, "star-clock-1.0.0.mooboard")))
+        row, = three["newer"]
+        self.assertEqual(("star-clock", "1.1.0", "0.5.0-alpha.3", "face", "clock", "star-clock-1.1.0.mooboard"),
+                         tuple(row[k] for k in ("id", "version", "minFirmware", "uses", "theme", "file")))
+        self.assertFalse({"spots", "slide"} & set(row))   # a box would be the sixth level, the last a board reads
+        self.assertEqual([r for r in was if r != "apps"], [r for r in three if r not in ("apps", "newer")])
+        self.assertNotIn("newer", self.index(before))
+        with zipfile.ZipFile(os.path.join(out, row["file"])) as z:
+            packed = json.loads(z.read("mooboard.json"))
+        self.assertEqual(self.SPOTS, {k: packed[k] for k in ("spots", "slide")})
+        self.assertEqual(["spots", "slide"], list(packed)[-2:])
+        native.board_check3(out, native.Board(), order=build.order)
+        # a release's floor never lets 0.5.0-alpha.2 in
+        self.assertEqual("0.5.0-alpha.3", json.loads(read(os.path.join(self.newer().build(floor="0.5.0"), "index3.json")))["newer"][0]["minFirmware"])
+
+    def test_a_newer_version_is_that_face_newer_and_for_later_boards(self):
+        self.refused(self.newer(version="1.0.0"), "version must be above 1.0.0")
+        self.refused(self.newer(minFirmware="0.5.0", spots=None, slide=None), "minFirmware must be 0.5.0-alpha.3 or later")
+        self.refused(self.newer(minFirmware="0.5.0-alpha.2"), "spots need minFirmware 0.5.0-alpha.3")
+        self.refused(self.newer(id="other-clock"), "face.json is")
+        tree = self.newer()
+        tree.write(self.BASE + "newer/listing/history.json", "[]")
+        self.refused(tree, "newer/listing is not part of a clock face")
+        out = self.newer().build()
+        three = self.index(out)
+        for change, why in ((lambda r: r.update(minFirmware="0.5.0"), "manifest's minFirmware"),
+                            (lambda r: r.update(three["apps"][[a["id"] for a in three["apps"]].index("star-clock")]), "not a newer version")):
+            index = json.loads(json.dumps(three))
+            change(index["newer"][0])
+            with open(os.path.join(out, "index3.json"), "w") as f:
+                json.dump(index, f)
+            with self.assertRaisesRegex(native.Refused, why):
+                native.board_check3(out, native.Board(), order=build.order)
+
+    # ---- what would make every board refuse the whole list ----------------------------------------------------------
+
+    def rewritten(self, change):
+        """a good dist whose index3.json was changed after the build, as native.py boardcheck finds it before a publish"""
+        out = self.newer().build()
+        index = self.index(out)
+        change(index)
+        with open(os.path.join(out, "index3.json"), "w") as f:
+            json.dump(index, f)
+        return out
+
+    def refused_twice(self, words, tree=None, change=None, **patches):
+        """at the build, and again in the finished files"""
+        with mock.patch.multiple(build, **patches) if patches else contextlib.nullcontext():
+            if tree is not None:
+                self.refused(tree, words)
+        out = self.newer().build() if change is None else self.rewritten(change)
+        with mock.patch.multiple(build, **patches) if patches else contextlib.nullcontext():
+            for check in (native.board_check, native.board_check3):
+                with self.assertRaises((build.Refused, native.Refused)) as caught:
+                    check(out, native.Board(), order=build.order)
+                self.assertIn(words, str(caught.exception))
+
+    def test_a_list_over_what_a_board_reads_is_refused_with_both_lists_in_it(self):
+        out = self.newer().build()
+        whole, icons = (os.path.getsize(os.path.join(out, name)) for name in ("index3.json", "icons3.bin"))
+        with_one = os.path.getsize(os.path.join(self.tree(data()).build(), "index3.json"))
+        self.assertLess(with_one, whole)
+        with mock.patch.object(build, "INDEX3_CAP", whole):   # the last size a board takes
+            self.newer().build()
+        self.refused_twice("index3.json is %d bytes, over" % whole, self.newer(), INDEX3_CAP=whole - 1)   # its own rows alone fit
+        self.refused_twice("icons3.bin is %d bytes, over" % icons, self.newer(), ICONS_CAP=icons - 1)
+        self.assertEqual((192 * 1024, 192 * 1024, 150 * 1024, 6, 64), (build.INDEX2_CAP, build.INDEX3_CAP, build.INDEX_WARN, build.INDEX_LEVELS, build.NEWER_MAX))
+
+    def test_a_list_near_the_limit_says_so_in_every_build(self):
+        for warn, count in ((build.INDEX_WARN, 0), (100, 2)):
+            notes, printed = [], io.StringIO()
+            with mock.patch.object(build, "INDEX_WARN", warn):
+                out = self.newer().build(say=notes.append)
+                with contextlib.redirect_stdout(printed):
+                    native.board_check(out, native.Board(), order=build.order)
+            warned = [n for n in notes if n.startswith("warning: ")]
+            self.assertEqual([count, count], [len(warned), printed.getvalue().count("warning: ")])
+        self.assertRegex(warned[1], r"^warning: index3.json is \d+ KB, and boards refuse one over 192 KB$")
+
+    def test_nothing_goes_past_the_levels_a_board_reads(self):
+        self.assertEqual([0, 1, 1, 2, 6], [build.levels(v) for v in (1, {}, [], [[]], {"a": [{"s": [{"b": [1]}]}]})])
+        box = {"spots": [{"key": "topRight", "box": [101, 2, 26, 9]}]}
+        out = self.rewritten(lambda i: i["newer"][0].update(box))   # the sixth, which a board still reads
+        native.board_check3(out, native.Board(), order=build.order)
+        deep = {"spots": [{"key": "topRight", "box": [[101], 2, 26, 9]}]}
+        self.refused_twice("index3.json: star-clock in newer goes past the 6 levels", change=lambda i: i["newer"][0].update(deep))
+        self.refused_twice("index3.json: prayer in apps goes past the 6 levels", change=lambda i: i["apps"][0].update(deep))
+        self.refused_twice("index3.json: a row in odd goes past the 6 levels", change=lambda i: i.update(odd={"a": [[[[[1]]]]]}))
+        # and at the build, were a row ever to carry its spots
+        row = build.index3_row
+        with mock.patch.object(build, "index3_row", lambda *a: dict(row(*a), **deep)):
+            self.refused(self.newer(), "goes past the 6 levels a board reads")
+
+    def test_newer_is_for_apps_in_the_list_and_64_of_them(self):
+        def more(count):
+            def change(index):
+                index["newer"] = [dict(index["newer"][0], version="1.1.%d" % n) for n in range(count)]
+            return change
+        self.refused_twice("star-moon is in newer and not in apps", change=lambda i: i["newer"][0].update(id="star-moon"))
+        self.refused_twice("65 rows in newer, over the 64 a board reads", change=more(65))
+        self.refused_twice("a version is in newer twice", change=lambda i: i["newer"].append(i["newer"][0]))
+        self.refused_twice("newer, which is for clock faces alone so far", change=lambda i: i["newer"][0].update(id="prayer"))
+        self.refused_twice("1 rows in newer, over the 0 a board reads", self.newer(), NEWER_MAX=0)
+
+    def test_the_spots_are_the_boards(self):
+        def spot(**changes):
+            return {"spots": [{k: v for k, v in dict({"key": "topRight", "box": [101, 2, 26, 9]}, **changes).items() if v is not None}]}
+        for bad in (spot(key="middle"), spot(box=[110, 2, 26, 9]), spot(box=[101, 2, 26, 6]), spot(box=[101, 26, 26, 9]),
+                    spot(box=[101, 2, 26]), spot(box="1"), spot(dark="yes"), spot(pick="rain"), {"spots": []}, {"spots": None, "slide": 3},
+                    {"spots": self.SPOTS["spots"][:1] * 2}, {"slide": 33}, {"slide": "3"}, {"slide": True}):
+            with self.subTest(bad):
+                with self.assertRaises(build.Refused):
+                    self.newer(**bad).build()
+        plain_app = Tree(self)
+        plain_app.app("Ambiance", "Glow", manifest(id="glow", name="Glow", category="Ambiance", uses="plasma", slide=3), {})
+        self.refused(plain_app, "slide is for a clock face")
 
     # ---- the ones that wait -----------------------------------------------------------------------------------------
 
@@ -217,13 +385,22 @@ class RepoFacesTest(unittest.TestCase):
                 got = json.loads(read(os.path.join(top, folder, "mooboard.json")))
                 self.faces[got["id"]] = (os.path.join(top, folder), got)
 
-    def test_only_the_first_eight_are_offered(self):
+    def test_only_the_approved_ones_are_offered(self):
         waiting = faces.waiting(REPO)
         offered = {k: m["name"] for k, (_, m) in self.faces.items() if k not in waiting}
         self.assertEqual(OFFERED, offered)
         self.assertEqual(set(self.faces) - set(OFFERED), set(waiting))
         listed = json.loads(read(os.path.join(REPO, "listings.json")))["apps"]
         self.assertEqual(set(OFFERED), set(self.faces) & set(listed))
+
+    def test_the_ones_with_spots_keep_the_version_older_boards_run(self):
+        self.assertEqual(set(SPOTTED), {k for k, (folder, _) in self.faces.items() if os.path.isdir(os.path.join(folder, "newer"))})
+        for app_id, spots in SPOTTED.items():
+            folder, own = self.faces[app_id]
+            new = json.loads(read(os.path.join(folder, "newer", "mooboard.json")))
+            self.assertEqual(("1.0.0", "0.5.0", "1.1.0", "0.5.0-alpha.3"), (own["version"], own["minFirmware"], new["version"], new["minFirmware"]))
+            self.assertEqual(spots, len(new["spots"]))
+            self.assertFalse({"spots", "slide"} & set(own))
 
     def test_the_words_are_one_short_plain_sentence(self):
         for app_id, (folder, got) in self.faces.items():
@@ -239,7 +416,7 @@ class RepoFacesTest(unittest.TestCase):
             faces.at_pin(FIRMWARE, build, REPO)
         except build.Refused as elsewhere:
             self.skipTest(str(elsewhere))
-        self.assertEqual(len(self.faces), faces.verify(REPO, FIRMWARE, build))
+        self.assertEqual(len(self.faces) + len(SPOTTED), faces.verify(REPO, FIRMWARE, build))
 
     @unittest.skipUnless(KIT, "needs the firmware's face kit, numpy, and pillow")
     def test_the_firmwares_player_opens_and_plays_every_one(self):

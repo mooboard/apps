@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "prism",
+  "name": "Prism",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Thick clear numbers that bend bold bands of color.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

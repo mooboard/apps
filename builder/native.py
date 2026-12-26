@@ -85,6 +85,8 @@ KEYS = ("format", "id", "name", "version", "by", "description", "category", "run
 SAME = ("id", "name", "by", "description", "category", "lights")
 MOVED_KEYS = KEYS[:-1] + ("moved", "settings", "controls", "lights", "input")
 MOVED_VERSION = "2.0.0"   # so a 0.4 board never calls it an update of the app it draws itself
+# 0.5.0-alpha.2 copies config.json's old section over an update of these, and drops a pin (the firmware's c16250)
+OLD_SETTINGS, OLD_SETTINGS_FIRMWARE = ("life", "plasma", "starfield"), "0.5.0-alpha.3"
 INPUTS = ("keys",)
 FILES_SDK = 4   # the first minor whose board reads a package's files and input
 FILES_CAP = 512 * 1024
@@ -407,6 +409,10 @@ def check_manifest(body, category, folder, build, app=None):
         why = sheet_problem(man, build)
         if why:
             raise build.Refused("%s: %s" % (where, why))
+        if man["id"] in OLD_SETTINGS and man["version"] != MOVED_VERSION and \
+                build.firmware_floor(least) < build.firmware_floor(OLD_SETTINGS_FIRMWARE):
+            raise build.Refused("%s: an update of %s needs minFirmware %s, as older boards may copy old settings over it" % (
+                where, man["id"], OLD_SETTINGS_FIRMWARE))
         if build.order(man["version"]) < build.order(MOVED_VERSION):
             raise build.Refused("%s: a moved app's version is %s or later" % (where, MOVED_VERSION))
         if build.order(man["version"]) <= build.order(app["version"]):
@@ -789,10 +795,22 @@ def check_install(row, dist, board, floor_rows, look, openssl="openssl", order=N
     return "%s %s (sdk %s, %d B code, stack %d)" % (row["id"], row["version"], man["sdk"], len(blob), info["stack"])
 
 
+def read_lists(dist, build, say=lambda line: None):
+    """a built dist's lists and icons, checked as a board's reader takes them"""
+    bodies = {}
+    for name in ("index.json", "index2.json", "index3.json", "cores.json", "icons2.bin", "icons3.bin"):
+        if os.path.isfile(os.path.join(dist, name)):
+            with open(os.path.join(dist, name), "rb") as f:
+                bodies[name] = f.read()
+    build.check_lists(bodies, say)
+
+
 def board_check(dist, board=None, openssl="openssl", order=None):
     """every native row of dist/index2.json and its package as the board's Catalog.cpp readApp, Package.cpp
     checkCatalogRow and checkNativePackage, and pw_native check and admit hold them + the names of the ones that pass"""
     board = board or Board()
+    import build
+    read_lists(dist, build, print)
     with open(os.path.join(dist, "index2.json"), "rb") as f:
         index = json.loads(f.read().decode("utf-8"))
     with open(os.path.join(dist, "index.json"), "rb") as f:
@@ -805,7 +823,6 @@ def board_check(dist, board=None, openssl="openssl", order=None):
         if legacy.get("nativeFloor") != index["nativeFloor"]:
             raise Refused("index.json and index2.json carry another nativeFloor")
     passed = []
-    import build
     looks = index.get("themes", [])
     for row in index["apps"]:
         if row.get("id") in NATIVE_PARTS or "part" in row:
@@ -844,6 +861,7 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
     import build
     import faces
     board = board or Board()
+    read_lists(dist, build)
 
     def index(name):
         with open(os.path.join(dist, name), "rb") as f:
@@ -860,9 +878,16 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
     for row in two["apps"] + two.get("themes", []) + two.get("parts", []):
         if row.get("uses") == faces.USES:
             raise Refused("%s: index2.json lists a clock face, so older boards show it" % row["id"])
-    for row in three["apps"]:
+    for row in three["apps"] + three.get("newer", []):
         if row.get("uses") == faces.USES:
             faces.check_row(row, dist, sys.modules[__name__])
+    own = {r["id"]: r for r in three["apps"]}
+    for row in three.get("newer", []):   # beside a row 0.5.0-alpha.2 takes, and never one it takes itself
+        was = own.get(row["id"])
+        if was is None or was["category"] != row["category"] or was["uses"] != row["uses"] or row["uses"] != faces.USES \
+                or build.order(row["version"]) <= build.order(was["version"]) \
+                or build.firmware_floor(row["minFirmware"]) < build.firmware_floor(faces.SPOTS_FIRMWARE):
+            raise Refused("%s %s is not a newer version of an app in the list" % (row["id"], row["version"]))
     if len(three["categories"]) > build.CATEGORIES_MAX:
         raise Refused("index3.json has %d categories, over the %d a board reads" % (len(three["categories"]), build.CATEGORIES_MAX))
     passed, apps, had = [], [], {r["id"] for r in two["apps"] + two.get("themes", [])}

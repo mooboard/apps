@@ -35,6 +35,8 @@ bytes it takes on the board (the firmware's docs/app-packages.md 3.1). A signed 
 files a 0.5.0 board reads in one, as bundle.bin is for index2. "theme" (music, calendar, clock, or ambiance) marks the rows the
 phone app's Customization groups. A clock face that is data ("uses" "face", builder/faces.py) is in index3.json alone, and one
 waiting.txt names is in none. No older board reads it, and nothing in it changes a byte of index2.json.
+A clock face's version for newer boards is in <Face>/newer/. Its row goes in index3.json's "newer", and "apps" keeps the version
+that 0.5.0-alpha.2 runs. A board from 0.5.0-alpha.3 on takes the newest one it can run.
 Python 3 standard library and the openssl command only.
 """
 import argparse
@@ -254,6 +256,12 @@ LEGACY_FIRMWARE = (0, 4, 0)
 INDEX2_CAP = 192 * 1024
 APPS2_MAX = 256
 INDEX3_CAP, APPS3_MAX = INDEX2_CAP, APPS2_MAX   # index3.json's, as index2's
+INDEX_WARN = 150 * 1024   # index2.json and index3.json: said in each build from here on
+ICONS_CAP = 256 * 1024   # icons2.bin and icons3.bin (kIcons2Cap)
+NEWER_MAX = 64   # kCatalogNewerMax + a board passes over the rest
+# how many lists and objects inside one another a board's reader takes (Catalog.cpp and Cores.cpp NestingLimit) + one more
+# and it refuses the whole file
+INDEX_LEVELS, CORES_LEVELS = 6, 4
 # 0.4.0-alpha.4 + an app's listing/icon-led.png (listing.py checks it) as index2's "led" slice of icons2.bin right
 # after its icon, which a board writes to /apps/<id>/icon-led.png for Home's grid + never in the package, which older
 # boards refuse past icon.png, and never in index.json
@@ -262,7 +270,7 @@ ICON = 32
 NAME_MAX = 24
 DESCRIPTION_MAX = 80
 KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "api", "requires",
-        "boards", "cores", "settings", "controls", "lights")
+        "boards", "cores", "settings", "controls", "lights", "spots", "slide")   # the last two are a clock face's
 # u931 c8920 + the firmware's app api levels, vendored from its tools/api/levels.json: each level's first firmware and
 # the parts an app may require
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "levels.json"), encoding="utf-8") as _levels:
@@ -411,6 +419,9 @@ def check_manifest(body, category, folder):
     for key in man:
         if key not in KEYS:
             raise Refused("%s: unknown key %s" % (where, key))
+    for key in ("spots", "slide"):
+        if key in man and man.get("uses") != faces.USES:
+            raise Refused("%s: %s is for a clock face" % (where, key))
     for key in NEEDED_KEYS:
         if key not in man:
             raise Refused("%s needs %s" % (where, key))
@@ -1292,11 +1303,14 @@ def _slice(icons, picture):
     return at
 
 
-def index3_bytes(rows, generated, events=None, native_floor=None, parts=None):
+def index3_bytes(rows, generated, events=None, native_floor=None, parts=None, newer=None):
+    """index3.json + "newer": versions that 0.5.0-alpha.2 can't run, of apps whose row it can. It passes the list over"""
     categories = CATEGORIES + tuple(top for top in LOOKS if any(r["category"] == top for r in rows))
     if len(categories) > CATEGORIES_MAX:
         raise Refused("index3.json has %d categories, over the %d a board reads" % (len(categories), CATEGORIES_MAX))
     index = {"format": 3, "stamp": generated, "categories": list(categories), "apps": rows}
+    if newer:
+        index["newer"] = newer
     if parts:
         index["parts"] = parts
     if events:
@@ -1304,6 +1318,53 @@ def index3_bytes(rows, generated, events=None, native_floor=None, parts=None):
     if native_floor:
         index["nativeFloor"] = native_floor
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def levels(value):
+    """how deep the lists and objects of a json value go, itself the first"""
+    inner = value.values() if isinstance(value, dict) else value if isinstance(value, list) else None
+    return 0 if inner is None else 1 + max(map(levels, inner), default=0)
+
+
+def check_newer(index):
+    """index3.json's "newer" as a board takes it: only a row of an app in "apps", and none past the 64th"""
+    rows, apps = index.get("newer", []), {r["id"]: r for r in index["apps"]}
+    if len(rows) > NEWER_MAX:
+        raise Refused("index3.json: %d rows in newer, over the %d a board reads" % (len(rows), NEWER_MAX))
+    for row in rows:
+        if row["id"] not in apps:
+            raise Refused("index3.json: %s is in newer and not in apps, so every board passes it over" % row["id"])
+        if row["uses"] != faces.USES or apps[row["id"]]["uses"] != faces.USES:
+            raise Refused("index3.json: %s is in newer, which is for clock faces alone so far" % row["id"])
+    if len({(r["id"], r["version"]) for r in rows}) != len(rows):
+        raise Refused("index3.json: a version is in newer twice")
+
+
+def check_lists(bodies, say=lambda line: None):
+    """the lists and icons by name, as a board's reader takes them: one over its size or its depth is refused whole, with
+    every app in it, by 0.5.0-alpha.2 as by a newer board"""
+    for name, cap, most in (("index.json", INDEX_CAP, INDEX_LEVELS), ("index2.json", INDEX2_CAP, INDEX_LEVELS),
+                            ("index3.json", INDEX3_CAP, INDEX_LEVELS), ("cores.json", CORES_CAP, CORES_LEVELS),
+                            ("icons2.bin", ICONS_CAP, None), ("icons3.bin", ICONS_CAP, None)):
+        if name not in bodies:
+            continue
+        size = len(bodies[name])
+        if size > cap:
+            raise Refused("%s is %d bytes, over %d KB" % (name, size, cap >> 10))
+        if name in ("index2.json", "index3.json") and size >= INDEX_WARN:
+            say("warning: %s is %d KB, and boards refuse one over %d KB" % (name, size >> 10, cap >> 10))
+        if most is None:
+            continue
+        index = json.loads(bodies[name].decode("utf-8"))
+        for key, value in index.items():
+            if 1 + levels(value) <= most:
+                continue
+            for row in value if isinstance(value, list) else [value]:
+                if (2 if isinstance(value, list) else 1) + levels(row) > most:
+                    raise Refused("%s: %s in %s goes past the %d levels a board reads" % (
+                        name, row.get("id", "a row") if isinstance(row, dict) else "a row", key, most))
+        if name == "index3.json":
+            check_newer(index)
 
 
 BUNDLE3 = "bundle3.bin"
@@ -1403,7 +1464,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
     check_generated(generated, previous, now)
     cores, packages = build_cores(root, previous_cores, say)
     rows, rows2, icons2, seen, listed_apps, natives, parts, themes = [], [], bytearray(), set(), {}, [], [], []
-    rows3, parts3, icons3 = [], [], bytearray()
+    rows3, parts3, newer3, icons3 = [], [], [], bytearray()
     waiting, face_ids = faces.waiting(root), []
     for category, folder in find_apps(root):
         try:
@@ -1458,6 +1519,15 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         if man["uses"] == faces.USES:   # no board that reads index2 draws one
             rows3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
             say("%s/%s: %s, %d bytes, %d entries" % (category, folder, name, len(package), count))
+            later = faces.load_newer(root, category, folder, man, sys.modules[__name__], floor)
+            if later is not None:
+                man, icon, package, name = later
+                packages[name] = package
+                row.update({k: man[k] for k in ("version", "minFirmware")}, file=name, size=len(package),
+                           sha256=hashlib.sha256(package).hexdigest())
+                draw = dict(draw, ram=budgets.RAM_BASE_RENDERER + man["unpacked"])
+                newer3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
+                say("%s/%s/%s: %s, %d bytes, from %s" % (category, folder, faces.NEWER, name, len(package), man["minFirmware"]))
             continue
         if category in LOOKS and index3_alone(category, man["minFirmware"]):
             rows3.append(index3_row(dict(row, runtime=RUNTIMES["native1"], draw=draw), man, icons3, icon, led))
@@ -1518,17 +1588,13 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         say("%s: nativeFloor serial %d, %d rows" % (native_apps.FLOOR_FILE, serial, len(floor_rows)))
     index, index2, listed = index_bytes(rows, generated, events, native_floor), \
         index2_bytes(rows2, generated, events, native_floor, parts, themes), cores_bytes(cores, generated)
-    for body, file, cap in ((index, "index.json", INDEX_CAP), (index2, "index2.json", INDEX2_CAP),
-                            (listed, "cores.json", CORES_CAP)):
-        if len(body) > cap:
-            raise Refused("%s is %d bytes, over %d KB" % (file, len(body), cap >> 10))
-    index3 = index3_bytes(rows3, generated, events, native_floor, parts3)
-    if len(rows3) > APPS3_MAX or len(index3) > INDEX3_CAP:
-        raise Refused("index3.json is %d apps and %d bytes, over %d apps or %d KB" % (
-            len(rows3), len(index3), APPS3_MAX, INDEX3_CAP >> 10))
-    check_listings_top(root, listed_apps)
+    index3 = index3_bytes(rows3, generated, events, native_floor, parts3, newer3)
+    if len(rows3) > APPS3_MAX:
+        raise Refused("index3.json is %d apps, over the %d a board reads" % (len(rows3), APPS3_MAX))
     bodies = {"index.json": index, "index2.json": index2, "index3.json": index3, "cores.json": listed,
               "icons2.bin": bytes(icons2), "icons3.bin": bytes(icons3)}
+    check_lists(bodies, say)
+    check_listings_top(root, listed_apps)
     signatures = {sig: sign(openssl, key, bodies[file]) for file, sig in SIGNED} if key else {}
     os.makedirs(out, exist_ok=True)
     kept = {r["file"] for r in cores}
@@ -1554,8 +1620,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
     say("index.json: %d apps, %d bytes, sha256 %s" % (len(rows), len(index), hashlib.sha256(index).hexdigest()))
     say("index2.json: %d apps, %d parts, %d themes, %d bytes, sha256 %s" % (
         len(rows2), len(parts), len(themes), len(index2), hashlib.sha256(index2).hexdigest()))
-    say("index3.json: %d apps, %d moved, %d parts, %d bytes, sha256 %s" % (
-        len(rows3), sum("moved" in r for r in rows3), len(parts3), len(index3), hashlib.sha256(index3).hexdigest()))
+    say("index3.json: %d apps, %d moved, %d newer, %d parts, %d bytes, sha256 %s" % (
+        len(rows3), sum("moved" in r for r in rows3), len(newer3), len(parts3), len(index3), hashlib.sha256(index3).hexdigest()))
     say("cores.json: %d cores, %d bytes, sha256 %s" % (len(cores), len(listed), hashlib.sha256(listed).hexdigest()))
     return index
 

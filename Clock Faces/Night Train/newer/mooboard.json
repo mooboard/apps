@@ -1,0 +1,23 @@
+{
+  "format": 2,
+  "id": "night-train",
+  "name": "Night Train",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "A toy train carries the time through the hills.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0-alpha.3",
+  "spots": [
+    {
+      "key": "topRight",
+      "box": [
+        106,
+        0,
+        22,
+        8
+      ],
+      "dark": true
+    }
+  ]
+}

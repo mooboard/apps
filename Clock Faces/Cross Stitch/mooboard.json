@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "cross-stitch",
+  "name": "Cross Stitch",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "The time sewn into linen, one light for each stitch.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

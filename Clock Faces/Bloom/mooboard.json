@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "bloom",
+  "name": "Bloom",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A drop of watercolor lands every minute, until the paper is full.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

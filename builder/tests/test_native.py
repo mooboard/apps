@@ -399,9 +399,13 @@ class ThemeTest(NativeCase):
         self.assertIsNone(re.fullmatch(r"[A-Za-z0-9_-]+/[A-Za-z0-9_][A-Za-z0-9 _-]*/listing/", row["path"]))
         folder = "%s/Neon glow/listing/" % build.THEMES
         for body, why in ((sheet([[(0, 0, 0)] * 100] * 32), "128 x 32"), (look_png(9, 1), "8 columns"),
-                          (look_png(8, 38), "300"), (look_png() + bytes(96 * 1024), "96 KB")):
+                          (look_png(8, 38), "300"), (look_png() + bytes(128 * 1024), "128 KB")):
             tree.write(folder + "look.png", body)
             self.refused(tree, why)
+        # Liquid Glass over the painted cow is 122 KB
+        tree.write(folder + "look.png", look_png() + bytes(122 * 1024))
+        with unittest.mock.patch.object(native, "STORE_KEY", self.xy):
+            self.assertEqual(120, build.listings_rows(tree.root)["neon-glow"]["look"])
 
 
 @unittest.skipUnless(os.path.isdir(LOOKS), "no looks in this checkout")

@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "loupe",
+  "name": "Loupe",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A glass pill slides over the time, and the numbers under it grow.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

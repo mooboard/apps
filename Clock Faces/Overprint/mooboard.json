@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "overprint",
+  "name": "Overprint",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Four big numbers in see through ink that mix where they cross.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}
