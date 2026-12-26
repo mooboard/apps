@@ -49,25 +49,27 @@ def lit(rgb, x0=0, x1=128, y0=0, y1=32):
 @need
 class FlightGlance(unittest.TestCase):
     def test_a_plane_shows_its_mark_and_route_with_nothing_cut(self):
-        for city in ("London", "Raleigh-Durham", "Fort Lauderdale", "A Very Long City Name Here"):
+        for kind in ("AIRBUS A330", "BOEING 787 DREAMLINER", "AN AIRCRAFT WITH A VERY LONG NAME"):
             b = Board()
-            b.news([plane(city=city)])
+            b.news([plane(type=kind)])
             b.at(1000)
             rgb = b.at(3500)
             self.assertEqual(b.now(), "DELTA 142, JFK to LHR")
             self.assertTrue(lit(rgb, 0, 28))
             words = [x for x, _ in lit(rgb, 32, 128, 25)]
             self.assertEqual(len(lit(rgb, 28, 32)), 0)   # clear of the mark
-            self.assertLessEqual(abs(min(words) + max(words) - 159), 2, city)   # centered in its side
+            self.assertLessEqual(abs(min(words) + max(words) - 159), 2, kind)   # centered in its side
 
-    def test_the_line_changes_and_altitude_and_speed_are_a_choice(self):
-        def lines(detail):
+    def test_the_line_is_the_kind_of_plane_and_altitude_and_speed_are_a_choice(self):
+        def lines(detail, **more):
             b = Board(detail)
-            b.news([plane()])
+            b.news([plane(**more)])
             b.at(1000)
             return {frozenset(lit(b.at(1000 + 2000 + i * 4000), 32, 128, 25)) for i in range(8)}
-        self.assertEqual(len(lines(False)), 2)
-        self.assertEqual(len(lines(True)), 4)
+        self.assertEqual(len(lines(False)), 1)
+        self.assertEqual(lines(False), lines(False, city="Chicago"))   # the code says where
+        self.assertNotEqual(lines(False), lines(False, type="BOEING 737"))
+        self.assertEqual(len(lines(True)), 3)
 
     def test_three_take_turns_and_the_board_never_goes_black(self):
         b, seen = Board(), []

@@ -1,15 +1,17 @@
 # Flight Glance
 
-The planes over your board. Each one shows its airline's logo, name, and flight number, the route in large letters, and one line that changes between where it is going and what it is.
+The planes over your board. Each one shows its airline's logo, name, and flight number, the route in large letters, and what kind of plane it is.
 
 Up to three planes take turns, rare ones first, then the closest. An A380, a 747, and other planes you seldom see get a short hello before their card. When the sky is quiet, the board shows the time and date.
 
 A plane whose route isn't known shows its call sign instead. Routes are matched by call sign and can be wrong now and then.
 
+Turn on Lock on its page to keep it on your board, or let it take turns with your other apps.
+
 ## Settings
 
 - How far, in miles is 5, 15, or 30 around your board.
-- Altitude and speed adds both to the line that changes.
+- Altitude and speed adds both, taking turns with the plane's type.
 
 Your place is your board's, the one you picked at setup. Set it there if Flight Glance asks where you are.
 

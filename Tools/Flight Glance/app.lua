@@ -93,10 +93,9 @@ local function fit(s, room, font, gap, first)
 end
 
 local function pagesOf(p, c)
-  local out, city = {}, plain(p.city, 24)
-  if c.from and city ~= "" then out[1] = fit("TO " .. city, c.room, SMALL, 1, true) end
+  local out = {}
   if c.kind ~= "" then out[#out + 1] = fit(c.kind, c.room, SMALL, 1, true) end
-  if type(p.feet) == "number" and (settings.detail or p.kind ~= "airliner") then
+  if type(p.feet) == "number" and (settings.detail or p.kind ~= "airliner" or #out == 0) then
     local feet = tostring(math.floor(p.feet))
     if #feet > 3 then feet = string.sub(feet, 1, #feet - 3) .. "," .. string.sub(feet, #feet - 2) end
     feet = feet .. " FT"
