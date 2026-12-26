@@ -1,27 +1,18 @@
 # Flight Glance
 
-Live aircraft on the 128×32 mooboard panel. Version 1.3.0 has nine views and a tour that runs through Airline, Details, Route, Progress, Radar, Instruments, Flight board, Crew schedule, and Airport names. Hold the app open to watch the whole tour.
+The planes over your board. Each one shows its airline's logo, name, and flight number, the route in large letters, and one line that changes between where it is going and what it is.
 
-## Aircraft
+Up to three planes take turns, rare ones first, then the closest. An A380, a 747, and other planes you seldom see get a short hello before their card. When the sky is quiet, the board shows the time and date.
 
-Nearby mode shows the five closest aircraft around the board, or inside the areas you draw. Follow up to five callsigns or tail numbers anywhere with the two Follow fields. A flight number like UA123 becomes its callsign UAL123. A followed aircraft on the ground shows no made-up altitude.
+A plane whose route isn't known shows its call sign instead. Routes are matched by call sign and can be wrong now and then.
 
-## Airlines
+## Settings
 
-Logos come from the [airlines-logos-dataset](https://github.com/imgmongelli/airlines-logos-dataset) by ICAO code, with pixel marks or a plain plane when there is none. The logo is the operating airline's, which can differ from a codeshare's ticket. Names come from [adsbdb](https://github.com/mrjackwills/adsbdb).
+- How far, in miles is 5, 15, or 30 around your board.
+- Altitude and speed adds both to the line that changes.
 
-## Areas, filters, and units
-
-Open Flight Glance on the board's page to draw areas on a map, set altitude limits, and filter by airline, aircraft class, speed, route, or anchor airport. Pick each unit, choose which fields show, and add two city clocks for a quiet sky.
-
-## Crew schedules
-
-Type legs as CSV, import a calendar file, use the board's Google Calendar, or link a private calendar. Each leg needs a flight number and two airports, like `UA123 ORD EWR`. Repeating flight events are turned away, so export each leg on its own. A Google refresh drops legs you deleted or moved.
-
-## Routes and estimates
-
-Routes come from [adsb.lol](https://api.adsb.lol/docs) standing data, are marked EST, and are asked again every 20 minutes. Progress and travel time are straight-line estimates. The arrival shows as ETA in the board's time, and a crew leg's arrival shows as SCH.
+Your place is your board's, the one you picked at setup. Set it there if Flight Glance asks where you are.
 
 ## Data
 
-Positions come from [adsb.lol](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), through mooboard's server when it answers and straight from adsb.lol when it doesn't. The app asks only while it is on screen, starting a few seconds before its turn. A refused or failed request rests a minute. Nearby mode sends the board's location to mooboard's server and adsb.lol, and a logo request sends only the airline code. Needs mooboard 0.4.0 or later.
+Positions come from [adsb.lol](https://www.adsb.lol/) under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), and routes from its copy of the [VRS standing data](https://github.com/vradarserver/standing-data). The board asks mooboard's server every 15 seconds while Flight Glance is on screen, and sends its place to two decimals and the distance you picked. Airline names and logos belong to the airlines. Needs mooboard 0.5.0 or later.
