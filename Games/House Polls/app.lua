@@ -179,9 +179,11 @@ function scenes.lobby()
     sound.play("move")
   end
   local age = told.at and mono - told.at or 9999
-  if fresh and age < 1700 then
-    say(fresh[1], x + 14 * (1 - ease(age / 250)), 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
-    say("is in", x, 23, 8, WHITE)
+  if fresh and age < 2200 then
+    -- both lines come in together, so they line up all the way
+    local xx = x + 14 * (1 - ease(age / 250))
+    say(fresh[1], xx, 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
+    say("is in", xx, 23, 8, WHITE)
   else
     -- the game's name and the address take turns
     if (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
@@ -309,21 +311,49 @@ local shown, was, bump = {}, {}, {}      -- each bar as it is drawn, its votes, 
 
 local function total(c) local n = 0 for _, v in ipairs(c) do n = n + v end return n end
 
--- words in two lines at most, as big as they go
-local function big(s, room, y, c)
-  for _, z in ipairs({13, 11, 9, 8}) do
-    local l = lines(s, room, z)
-    if l then
-      if l[2] then
-        center(l[1], 64, y - 3, z, c)
-        center(l[2], 64, y + z, z, c)
-      else
-        center(l[1], 64, y + z // 2, z, c)
+-- the question's lines, as big as all of them fit at once: one or two when that is still big, then three, then four
+local function wrap(s, room, size, most)
+  local out, line, from = {}, "", 1
+  for k = 1, #s + 1 do
+    if k > #s or s:sub(k, k) == " " then
+      local word = s:sub(from, k - 1)
+      from = k + 1
+      local longer = line == "" and word or line .. " " .. word
+      if wide(longer, size) <= room then line = longer else
+        if line == "" or #out + 1 >= most or wide(word, size) > room then return nil end
+        out[#out + 1], line = line, word
       end
-      return
     end
   end
-  center(trim(s, room, 8), 64, y + 4, 8, c)
+  out[#out + 1] = line
+  return out
+end
+local SHAPES = {{13, 1}, {13, 2}, {11, 2}, {9, 2}, {8, 3}, {6, 4}}   -- a size, and at most so many lines
+local asked = {}
+local function layout(s)
+  if asked.s == s then return asked end
+  asked = {s = s}
+  for _, f in ipairs(SHAPES) do
+    local size, most = f[1], f[2]
+    -- two as even as they can be, and more as they come
+    local l = most == 2 and lines(s, 124, size) or most ~= 2 and wrap(s, 124, size, most)
+    if l then
+      asked.l, asked.size = l, size
+      break
+    end
+  end
+  -- still for 2.5 seconds, and longer for more to read + one that can't fit goes by at reading speed
+  asked.ms = asked.l and max(2500, 1300 + 60 * utf8.len(s)) or floor(1000 * (128 + wide(s, 13)) / 45)
+  return asked
+end
+local SLIDE = 300
+local function question(t)
+  local q = layout(tv.q.q)
+  if not q.l then return say(tv.q.q, 128 - t * 45 / 1000, 22, 13, WHITE) end
+  local n, size = #q.l, q.size
+  local gap = n > 1 and min(3, (32 - n * size) // (n - 1)) or 0
+  local top = (32 - n * size - (n - 1) * gap) // 2 + floor(16 * (1 - ease(t / SLIDE)))
+  for k, line in ipairs(q.l) do center(line, 64, top + k * size + (k - 1) * gap, size, WHITE) end
 end
 
 local function bars(dt, k, count)
@@ -350,22 +380,26 @@ end
 
 function scenes.vote(t, dt)
   if #tv.q.a < 2 then return nobody() end
-  if t < 2800 then
+  local ask = SLIDE + layout(tv.q.q).ms
+  if t < ask then
     once("ask", function() sound.play("phase") end)
-    big(tv.q.q, 124, 15 + floor(20 * (1 - ease(t / 350))), WHITE)
-    return
+    return question(t)
   end
   local left = tv.e and tv.e - (tv.z == 1 and tv.now or mono + off) or 99999
   local secs = math.ceil(left / 1000)
-  -- the question, the bars, and the code for someone who just came, but never over the last seconds
-  local turn = (t - 2800) % 15000
-  if turn > 11600 and turn < 14600 and tv.qr and tv.z == 0 and secs > 8 then
+  -- the bars, then the question again and the code for someone who just came, but never into the last seconds
+  local back = 11000 + ask
+  local turn = (t - ask) % (back + 3000)
+  if turn >= 11000 and turn < back and left > back - turn + 5000 then
+    question(turn - 11000)
+  elseif turn >= back and tv.qr and left > back + 3000 - turn + 5000 then
     screen.rect(0, 0, 31, 32, 0xffffff)
     draw(tv.qr, 25, 3, 3, 0)
-    local l = lines(tv.q.q, 90, 9) or lines(tv.q.q, 90, 8) or lines(tv.q.q, 90, 6) or {trim(tv.q.q, 90, 6)}
-    local z = lines(tv.q.q, 90, 9) and 9 or lines(tv.q.q, 90, 8) and 8 or 6
-    say(l[1], 36, l[2] and 9 or 12, z, WHITE)
-    if l[2] then say(l[2], 36, 20, z, WHITE) end
+    local s = tv.q.q
+    local l, z = lines(s, 90, 9), 9
+    if not l then l, z = lines(s, 90, 8), 8 end
+    if not l then l, z = wrap(s, 90, 6, 3) or {trim(s, 90, 6)}, 6 end
+    for k, line in ipairs(l) do say(line, 36, (#l == 1 and 14 or z) + (k - 1) * (z == 6 and 7 or 10), z, WHITE) end
     say("Scan to vote", 36, 30, 6, GOLD)
   else
     bars(dt, 1, true)
