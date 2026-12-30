@@ -1,3 +1,7 @@
+-- the game's name on the lights, on two lines + every screen reads it from here
+local NAME, SONG = "Guess the", "song"
+local WHOLE = NAME .. " " .. SONG
+
 -- day and night color palettes
 local DAY = {
   white = "#ffffff",
@@ -154,7 +158,7 @@ local function drawLobby(ctx, pal)
     screen.text(new.name, x, 13, sizeFor(new.name, 89), new.ink)
     screen.text("is in", x, 23, 8, pal.white)
   else
-    screen.text((ctx.monoMs // 3500) % 2 == 0 and "Name that tune" or "play.mooboard.co", x, 7, 6, pal.gray)
+    screen.text((ctx.monoMs // 3500) % 2 == 0 and WHOLE or "play.mooboard.co", x, 7, 6, pal.gray)
     screen.text(room.code, x, 22, 13, "#ffb000")
   end
   for i, p in ipairs(room.list) do screen.rect(x + (i - 1) * 9, 27, 7, 5, p.ink, true) end
@@ -173,7 +177,7 @@ end
 
 local function drawWinner(ctx, pal)
   local a, b = room.list[1], room.list[2]
-  if not a then return centered("Name that tune", 64, 20, 11, pal.mint) end
+  if not a then return centered(WHOLE, 64, 20, 11, pal.mint) end
   if not wonAt then
     wonAt = ctx.monoMs
     if lights and lights.cue then lights.cue("levelClear") end
@@ -342,8 +346,8 @@ end
 -- draw rotation title screen
 local function drawClosedTitle(ctx, pal)
   drawBars(50, 5, 12, 10, ctx.monoMs, "slow", pal)
-  local w = screen.measure("Name that tune", 11)
-  screen.text("Name that tune", (128 - w) // 2, 27, 11, pal.mint)
+  local w = screen.measure(WHOLE, 11)
+  screen.text(WHOLE, (128 - w) // 2, 27, 11, pal.mint)
 end
 
 -- draw waiting for song screen
@@ -360,9 +364,9 @@ local function drawGuessing(ctx, song, pal)
     drawMissingCover(pal)
   end
   if room and room.phase == "buzz" and person(room.buzz) then return drawBuzz(ctx, pal) end
-  screen.text("Name that", 38, 12, 11, pal.white)
-  screen.text("tune", 38, 25, 11, pal.mint)
-  local w1 = screen.measure("Name that", 11)
+  screen.text(NAME, 38, 12, 11, pal.white)
+  screen.text(SONG, 38, 25, 11, pal.mint)
+  local w1 = screen.measure(NAME, 11)
   local maxH = (38 + w1 <= 98) and 15 or 11
   local mode = song.playing and "play" or "pause"
   drawBars(101, 4, 25, maxH, ctx.monoMs, mode, pal)
@@ -482,7 +486,7 @@ return {
 
     -- while it is open, so a new song under another card stays hidden too
     if music and music.hide then
-      music.hide("Name that tune")
+      music.hide(WHOLE)
       hiding = true
     end
 

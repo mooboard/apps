@@ -1,6 +1,6 @@
-# Name That Tune
+# Guess the Song
 
-Guess the song before its cover clears.
+Name the song before its cover clears, alone or with friends.
 
 Play music, then open the app. The song's cover starts as four big blocks and clears over a minute, and nothing on your board says what's playing. Tap Reveal when someone has it. With nobody tapping, the answer shows near the end of the song. The next song starts the next round. Close the app to go back to your music.
 

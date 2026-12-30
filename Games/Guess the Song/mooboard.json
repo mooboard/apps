@@ -1,10 +1,10 @@
 {
   "format": 3,
-  "id": "name-that-tune",
-  "name": "Name That Tune",
+  "id": "guess-the-song",
+  "name": "Guess the Song",
   "version": "1.0.0",
   "by": "mooboard",
-  "description": "Guess the song playing now while its album cover clears piece by piece.",
+  "description": "Name the song before its cover clears, alone or with friends who buzz in from their phones.",
   "category": "Games",
   "runtime": "lua54",
   "minFirmware": "0.5.1",

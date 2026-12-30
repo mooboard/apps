@@ -1,0 +1,17 @@
+{
+  "format": 3,
+  "id": "house-polls",
+  "name": "House Polls",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Ask the room. People vote from their phones, and the bars grow on your mooboard.",
+  "category": "Games",
+  "runtime": "lua54",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [],
+  "controls": [],
+  "sources": []
+}
