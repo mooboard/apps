@@ -473,6 +473,7 @@ end
 
 -- bars that grow by what the turn gave, and names that trade places
 function scenes.scores(t)
+  if not tv.pl[1] then return end   -- everyone left
   once("scores", function() sound.play("point") end)
   if not told.list then
     local list = {}
