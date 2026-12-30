@@ -1,7 +1,4 @@
 [
-  {
-    "version": "1.0",
-    "date": "2026-11-24",
-    "notes": "First release. One to three doses a day, a pill that hops out when one is due, and a dot for each dose."
-  }
+  {"version": "1.1", "date": "2026-12-30", "notes": "It pops up when a dose is due and again every half hour until you say you took it, on software 0.4.7 or later. It names the dose, and says when you're all done."},
+  {"version": "1.0", "date": "2026-11-24", "notes": "First release. One to three doses a day, a pill that hops out when one is due, and a dot for each dose."}
 ]

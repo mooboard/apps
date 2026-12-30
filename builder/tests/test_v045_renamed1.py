@@ -399,6 +399,31 @@ class MedReminderApp(unittest.TestCase):
         due = [frame(b, at=BASE + 9 * HOUR, ms=ms, hour=9) for ms in (0, 300, 600, 900)]
         self.assertGreater(len(set(map(bytes, due))), 1)
 
+    def test_it_pops_up_at_the_next_dose(self):
+        a = app(MEDS)
+        self.at(a, 7, minute=20)
+        self.assertEqual(a.rt.popup()["at"], BASE + 8 * HOUR)
+        b = app(MEDS, {"doses": "Twice a day"})
+        self.at(b, 9)
+        b.press("took")
+        self.at(b, 9, minute=1)
+        self.assertEqual(b.rt.popup()["at"], BASE + 20 * HOUR)
+
+    def test_it_comes_back_each_half_hour_until_it_is_taken(self):
+        a = app(MEDS)
+        self.at(a, 8)
+        self.assertEqual(a.rt.popup()["at"], BASE + 8 * HOUR + 1800)
+        self.at(a, 8, minute=30)
+        self.assertEqual(a.rt.popup()["at"], BASE + 9 * HOUR)
+        a.press("took")
+        self.at(a, 8, minute=31)
+        self.assertEqual(a.rt.popup()["at"], BASE + 32 * HOUR)   # 8 am tomorrow
+
+    def test_the_pop_up_can_be_turned_off(self):
+        a = app(MEDS, {"popup": False})
+        self.at(a, 7)
+        self.assertEqual((a.rt.popup() or {"at": 0})["at"], 0)
+
     def test_night_is_dim_but_still_asks(self):
         a = app(MEDS, {"first": "9 am", "doses": "Twice a day"})
         rgb = frame(a, at=BASE + 22 * HOUR, hour=22, night=True)
