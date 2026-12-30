@@ -38,6 +38,12 @@ local pausedAt = nil
 local wantReveal = false
 local hiding = false
 
+-- a room of phones: the server's newest word, made safe
+local room, roomAt, off = nil, 0, 0
+local seen, seenAt, wonAt = 0, nil, nil
+local PEOPLE = {"#2ee6b0", "#ffb000", "#ff5c8a", "#4c8dff", "#b06bff", "#ff7a2e", "#7ee03a", "#e8f0ff"}
+local CROWN = {{0, 0, 1}, {4, 0, 1}, {8, 0, 1}, {0, 1, 2}, {3, 1, 3}, {7, 1, 2}, {0, 2, 9}, {0, 3, 9}, {0, 4, 9}}
+
 -- write state only on change
 local function setState(key, val)
   if state[key] ~= val then
@@ -63,6 +69,115 @@ local function easeOut(p)
   if p >= 1 then return 1 end
   local q = 1 - p
   return 1 - q * q
+end
+
+local function whole(v, least, most, other)
+  if type(v) ~= "number" or v ~= v then return other end
+  return math.floor(math.max(least, math.min(most, v)))
+end
+
+-- 8 players at most, and words that fit
+local function people(list)
+  local out = {}
+  for k = 1, 8 do
+    local p = type(list) == "table" and list[k]
+    if type(p) == "table" and type(p[1]) == "string" and utf8.len(p[1]) then
+      out[#out + 1] = {name = cutUtf8(p[1], 24), ink = PEOPLE[whole(p[2], 0, 7, 0) + 1], score = whole(p[3], 0, 999999, 0), id = whole(p[4], 0, 999999, k)}
+    end
+  end
+  return out
+end
+
+local function heardRoom(m)
+  local mono = lastMono or 0
+  local now = whole(m.now, 0, 1000000000000000)
+  if not now or type(m.p) ~= "string" then return end
+  local code = type(m.w) == "string" and m.w or ""
+  local fresh = not room or room.code ~= code
+  if not fresh and now < room.now then return end
+  -- the least late word is the truest clock
+  off = fresh and now - mono or math.max(off, now - mono)
+  local qr = {}
+  if type(m.qr) == "table" and #m.qr == 25 then
+    for k = 1, 25 do qr[k] = whole(m.qr[k], 0, 0x1ffffff, 0) end
+  end
+  local game = whole(m.g, 0, 9999, 0)
+  if fresh or game ~= room.game or m.p == "lobby" then songId = nil end   -- its first round starts now
+  if fresh then seen = 0 end
+  if room and room.phase ~= m.p then wonAt = nil end
+  room = {now = now, code = cutUtf8(code, 8), phase = m.p, game = game, qr = #qr == 25 and qr or nil, list = people(m.pl), paused = m.z == 1,
+    round = whole(m.r, 0, 1000000, 0), done = m.d == 1, buzz = whole(m.b, 0, 999999), ends = whole(m.e, 0, 1000000000000000, now),
+    who = whole(m.k, 0, 999999), pts = whole(m.s, 0, 999, 0)}
+  roomAt = mono
+end
+
+local function person(id)
+  for _, p in ipairs(room.list) do if p.id == id then return p end end
+end
+
+local function centered(s, x, y, size, color)
+  screen.text(s, x - screen.measure(s, size) // 2, y, size, color)
+end
+local function sizeFor(s, width)
+  for _, z in ipairs({13, 11, 9, 8}) do if screen.measure(s, z) <= width then return z end end
+  return 6
+end
+
+-- the code to scan, the letters to type, and who is in
+local function drawLobby(ctx, pal)
+  local x = 38
+  if room.qr then
+    screen.rect(0, 0, 31, 32, "#ffffff", true)
+    for r = 1, 25 do
+      for c = 0, 24 do
+        if (room.qr[r] >> (24 - c)) & 1 == 1 then screen.pixel(3 + c, 2 + r, 0) end
+      end
+    end
+  end
+  local top = 0
+  local new = nil
+  for _, p in ipairs(room.list) do if p.id > top then top, new = p.id, p end end
+  if top > seen then
+    seen, seenAt = top, ctx.monoMs
+    if sound and sound.play then sound.play("move") end
+  end
+  if new and seenAt and ((ctx.monoMs - seenAt) & 0xffffffff) < 2200 then
+    screen.text(new.name, x, 13, sizeFor(new.name, 89), new.ink)
+    screen.text("is in", x, 23, 8, pal.white)
+  else
+    screen.text((ctx.monoMs // 3500) % 2 == 0 and "Name that tune" or "play.mooboard.co", x, 7, 6, pal.gray)
+    screen.text(room.code, x, 22, 13, "#ffb000")
+  end
+  for i, p in ipairs(room.list) do screen.rect(x + (i - 1) * 9, 27, 7, 5, p.ink, true) end
+end
+
+-- who buzzed, and the seconds they have
+local function drawBuzz(ctx, pal)
+  local p = person(room.buzz)
+  if not p then return end
+  screen.text(p.name, 38, 14, sizeFor(p.name, 89), p.ink)
+  screen.text("has it", 38, 25, 8, pal.white)
+  local left = room.paused and room.ends - room.now or room.ends - (ctx.monoMs + off)
+  local w = math.floor(87 * math.max(0, math.min(1, left / 12000)) + 0.5)
+  if w > 0 then screen.rect(38, 30, w, 2, p.ink, true) end
+end
+
+local function drawWinner(ctx, pal)
+  local a, b = room.list[1], room.list[2]
+  if not a then return centered("Name that tune", 64, 20, 11, pal.mint) end
+  if not wonAt then
+    wonAt = ctx.monoMs
+    if lights and lights.cue then lights.cue("levelClear") end
+    if sound and sound.play then sound.play("win") end
+  end
+  if b and b.score == a.score then
+    local both = cutUtf8(a.name, 12) .. " + " .. cutUtf8(b.name, 12)
+    centered("It's a tie", 64, 11, 9, pal.white)
+    return centered(both, 64, 26, sizeFor(both, 126), a.ink)
+  end
+  for _, r in ipairs(CROWN) do screen.rect(60 + r[1], r[2], r[3], 1, "#ffb000", true) end
+  centered(a.name, 64, 20, sizeFor(a.name, 126), a.ink)
+  centered(a.score .. " points", 64, 31, 8, pal.white)
 end
 
 -- end music hide when needed
@@ -206,7 +321,7 @@ local function triggerAnswer(ctx, song)
   answered = true
   revealMono = ctx.monoMs
   wantReveal = false
-  setState("answer", answerWords(song))
+  setState("answer", room and "On the lights" or answerWords(song))
   if lights and lights.cue then
     lights.cue("levelClear")
   end
@@ -235,6 +350,7 @@ local function drawGuessing(ctx, song, pal)
   if not ok then
     drawMissingCover(pal)
   end
+  if room and room.phase == "buzz" and person(room.buzz) then return drawBuzz(ctx, pal) end
   screen.text("Name that", 38, 12, 11, pal.white)
   screen.text("tune", 38, 25, 11, pal.mint)
   local w1 = screen.measure("Name that", 11)
@@ -266,13 +382,16 @@ local function drawAnswered(ctx, song, pal)
   screen.text(title, tx, ty, 11, pal.white)
 
   if ansMs >= 200 then
-    local artist = cutUtf8(song.artist or "", 120)
+    local artist, ink = cutUtf8(song.artist or "", 120), pal.gray
+    -- who had it, for a moment
+    local p = room and room.round == rounds and room.who and person(room.who)
+    if p and ansMs < 4000 then artist, ink = p.name .. " +" .. room.pts, p.ink end
     local aw = screen.measure(artist, 9)
     if aw > 0 then
       local ap = easeOut((ansMs - 200) / 220)
       local ay = math.floor(41 + (26 - 41) * ap + 0.5)
       local ax = scrollX(38, 89, aw, ansMs - 420)
-      screen.text(artist, ax, ay, 9, pal.gray)
+      screen.text(artist, ax, ay, 9, ink)
     end
   end
 
@@ -288,20 +407,25 @@ end
 
 return {
   start = function()
+    state.paused = false
     setState("answer", "Hidden")
     setState("round", "0")
   end,
   input = function()
-    if input.control == "reveal" then
+    if input.t == "nt" then
+      heardRoom(input)
+    elseif input.control == "reveal" then
       wantReveal = true
     end
   end,
   pause = function(c)
     pausedAt = (c and c.monoMs) or lastMono
+    state.paused = true
     frameMono = nil
   end,
   resume = function()
     frameMono = nil
+    state.paused = false
   end,
   stop = function()
     showMusic()
@@ -318,6 +442,9 @@ return {
       end
       pausedAt = nil
     end
+
+    -- the room says something every few seconds
+    if room and (room.phase == "over" or not ctx.open or ((ctx.monoMs - roomAt) & 0xffffffff) > 25000) then room = nil end
 
     if not ctx.open then
       frameMono = nil
@@ -343,6 +470,12 @@ return {
       hiding = true
     end
 
+    if room and room.phase ~= "play" and room.phase ~= "buzz" then
+      setState("answer", "Hidden")
+      if room.phase == "final" then drawWinner(ctx, pal) else drawLobby(ctx, pal) end
+      return
+    end
+
     local song = ctx.song
     if not song then
       songId = nil
@@ -361,9 +494,12 @@ return {
     end
 
     if not answered then
-      if song.playing then
+      -- a buzz holds the cover, and the room's word shows it
+      local buzzed = room and room.phase == "buzz"
+      if song.playing and not buzzed and not (room and room.paused) then
         gameMs = gameMs + dt
       end
+      if room and room.done and room.round == rounds then wantReveal = true end
       local len = song.length
       local knownLen = len ~= nil and len > 0
       local nearEnd = knownLen and song.at ~= nil and song.at >= len - 15000
@@ -375,11 +511,14 @@ return {
       wantReveal = false
     end
 
+    -- what a room reads, and never the song
+    setState("r", rounds)
+    setState("done", answered)
     if not answered then
       setState("answer", "Hidden")
       drawGuessing(ctx, song, pal)
     else
-      setState("answer", answerWords(song))
+      setState("answer", room and "On the lights" or answerWords(song))
       drawAnswered(ctx, song, pal)
     end
   end,
