@@ -1,0 +1,76 @@
+{
+  "format": 4,
+  "id": "radio",
+  "name": "Radio",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Radio stations on the mooboard's own speaker, with a tuner dial.",
+  "category": "Lifestyle",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "requires": [
+    "speaker"
+  ],
+  "settings": [
+    {
+      "key": "look",
+      "type": "choice",
+      "label": "Look",
+      "default": "Wood",
+      "options": [
+        "Wood",
+        "Car",
+        "Modern"
+      ]
+    }
+  ],
+  "controls": [
+    {
+      "key": "play",
+      "type": "send",
+      "label": "Play"
+    },
+    {
+      "key": "resume",
+      "type": "send",
+      "label": "Play again"
+    },
+    {
+      "key": "tune",
+      "type": "send",
+      "label": "Station"
+    },
+    {
+      "key": "stop",
+      "type": "send",
+      "label": "Stop"
+    },
+    {
+      "key": "sleep",
+      "type": "send",
+      "label": "Sleep timer"
+    },
+    {
+      "key": "add",
+      "type": "send",
+      "label": "Keep"
+    },
+    {
+      "key": "remove",
+      "type": "send",
+      "label": "Remove"
+    },
+    {
+      "key": "move",
+      "type": "send",
+      "label": "Move"
+    }
+  ],
+  "input": [
+    "keys"
+  ]
+}
