@@ -308,8 +308,15 @@ local function drawBarRow(y, words, count, most, partMs, pal, top)
   screen.text(n, 128 - nw, y + 8, 8, top and pal.amber or pal.mint)
 end
 
--- the top artists by minutes
+-- the top artists by minutes, after their title
+local TITLE_MS = 1600
 local function drawArtists(w, partMs, pal)
+  if partMs < TITLE_MS then
+    screen.text("Top artists", (128 - screen.measure("Top artists", 11)) // 2, 16, 11, pal.white)
+    screen.text("by minutes", (128 - screen.measure("by minutes", 8)) // 2, 28, 8, pal.mint)
+    return
+  end
+  partMs = partMs - TITLE_MS
   for i = 1, math.min(3, #w.artists) do
     local a = w.artists[i]
     drawBarRow((i - 1) * 11, a.name ~= "" and a.name or "Look at your phone", a.minutes, w.artists[1].minutes, partMs - (i - 1) * 200, pal, i == 1)
@@ -373,7 +380,7 @@ local function setParts(w, prefix, words, isWeek, whole)
     add(rank == 1 and 6000 or 4000, function(ms, pal) drawSongCard(w.songs[rank], rank, prefix, ms, pal) end)
   end
   if whole and #artists > 1 then
-    add(6000, function(ms, pal) drawArtists(w, ms, pal) end)
+    add(6000 + TITLE_MS, function(ms, pal) drawArtists(w, ms, pal) end)
   elseif #artists > 0 then
     add(5000, function(ms, pal) drawArtistCard(w, ms, pal) end)
   end
