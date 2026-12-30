@@ -8,5 +8,6 @@ In a clock face's editor, pick Stock: AAPL or Coin: BTC for your first stock or 
 
 - Stock 1, Stock 2, and Stock 3, such as AAPL.
 - Coin 1 and Coin 2, such as BTC.
+- Show all at once in a list, or one by one in big numbers you can read from across the room.
 
 Stock prices come through mooboard from Finnhub, and coin prices come from CoinGecko.
