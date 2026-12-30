@@ -290,15 +290,16 @@ local function drawSongCard(song, rank, prefix, partMs, pal)
 
   local rcol = rank == 1 and pal.amber or pal.mint
   local rstr = tostring(rank)
-  screen.text(rstr, 38, 9, 9, rcol)
+  -- the rank and its plays stand on one line, a row below the top
+  screen.text(rstr, 38, 10, 9, rcol)
   if rank == 1 then
-    drawCrown(38 + screen.measure(rstr, 9) + 3, 3, pal.amber)
+    drawCrown(38 + screen.measure(rstr, 9) + 3, 4, pal.amber)
   end
 
   local cnt = song.plays or 0
   local pstr = cnt == 1 and "1 play" or (tostring(cnt) .. " plays")
   local pw = screen.measure(pstr, 6)
-  screen.text(pstr, 126 - pw, 8, 6, pal.mintDim)
+  screen.text(pstr, 126 - pw, 10, 6, pal.mintDim)
 
   local sp = easeOut(partMs / 300)
   local cx = math.floor(-32 * (1 - sp) + 0.5)
