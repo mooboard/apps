@@ -2,21 +2,24 @@
   "format": 3,
   "id": "flight-glance-2",
   "name": "Flight Glance",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "by": "mooboard",
   "description": "The planes over your board, with each airline's logo and route. Data by adsb.lol (ODbL).",
   "category": "Tools",
   "runtime": "lua54",
-  "minFirmware": "0.5.0",
+  "minFirmware": "0.5.1",
   "boards": ["s3", "p4"],
   "settings": [
     {"key": "miles", "type": "choice", "label": "How far, in miles", "default": "15", "options": ["5", "15", "30"]},
-    {"key": "detail", "type": "toggle", "label": "Altitude and speed", "default": false}
+    {"key": "detail", "type": "toggle", "label": "Altitude and speed", "default": false},
+    {"key": "overhead", "type": "toggle", "label": "Planes over the clock", "default": false},
+    {"key": "every", "type": "choice", "label": "At most every, in minutes", "default": "15", "options": ["5", "15", "30", "60"]}
   ],
   "controls": [
     {"key": "now", "type": "readout", "label": "Overhead"}
   ],
   "sources": [
-    {"key": "near", "url": "https://api.mooboard.co/flights/near?lat={place.lat}&lon={place.lon}&miles={settings.miles}", "refresh": 15}
+    {"key": "near", "url": "https://api.mooboard.co/flights/near?lat={place.lat}&lon={place.lon}&miles={settings.miles}", "refresh": 15},
+    {"key": "over", "url": "https://api.mooboard.co/flights/over?lat={place.lat}&lon={place.lon}", "refresh": 60, "card": {"on": "overhead", "every": "every"}}
   ]
 }

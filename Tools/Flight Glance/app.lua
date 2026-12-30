@@ -172,6 +172,15 @@ local function draw(c, t, count, at, gone)
   if count > 1 then for i = 1, count do rect(127 - (count - i) * 3 - 1, 31, 2, 1, i == at and WHITE or 0x3e464e) end end
 end
 
+-- a rare plane says so first
+local function hello(c, t)
+  for i = 0, 8 do rect((i * 29 + 7) % 124 + 2, (i * 11 + 4) % 28 + 2, 1, 1, shade(GOLD, .35 + .35 * math.sin(t / 220 + i * 1.7))) end
+  local k = smooth(t / 400) * smooth((c.hello - t) / 300)
+  mid("RARE PLANE", 64, 0, shade(GOLD, k))
+  midBig(fit(c.kind ~= "" and c.kind or c.name, 124, BIG, 2, true), 64, 9, shade(WHITE, k))
+  mid(c.name, 64, 25, shade(GOLD, k))
+end
+
 local DAYS, MONTHS = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"}, {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"}
 local function cloud(x, y, w, c) rect(x + 2, y, w - 5, 1, c) rect(x, y + 1, w, 1, c) end
 local function quiet(ctx, note, color)
@@ -191,10 +200,32 @@ local function quiet(ctx, note, color)
   end
 end
 
+-- the plane right overhead, over the board's clock for a moment: its card once, with its model on the bottom line
+-- the board asks the source "over", raises this app for the answer's seconds, and shows each plane once
+local SAMPLE = {id = "MOO128", kind = "airliner", call = "MOO128", airline = "MOO AIR", number = "128", color = "2dc4b2",
+  from = "JFK", to = "LAX", type = "AIRBUS A320", feet = 34000}
+local over, before
+local function overhead(ctx)
+  local t = ctx.elapsedMs
+  if not over or t < before then
+    local value = type(data.over) == "table" and data.over.value
+    local plane = type(value) == "table" and type(value.planes) == "table" and value.planes[1]
+    local seconds = type(value) == "table" and type(value.card) == "table" and value.card.seconds
+    over = card(type(plane) == "table" and plane or SAMPLE, false)
+    over.pages, over.last = {over.pages[1]}, (type(seconds) == "number" and seconds or 7) * 1000
+    if over.hello > 0 then over.hello = 2000 end
+    state.now = over.name .. " overhead"
+  end
+  before = t
+  if t < over.hello then hello(over, t) else draw(over, t - over.hello, 1, 1, math.max(0, math.min(1, (t - over.last + 800) / 800))) end
+end
+
 return {
   frame = function(ctx)
     screen.clear(0)
     red = ctx.red == true
+    if ctx.popup then return overhead(ctx) end
+    over = nil
     if ctx.lat == nil then
       mid("FLIGHT GLANCE", 64, 0, SKY) midBig("WHERE?", 64, 9, WHITE) mid("SET IT IN THE APP", 64, 25, DIM)
       state.now = "Set your board's place"
@@ -235,11 +266,7 @@ return {
     if shown then
       local t = ctx.monoMs - began
       if t < shown.hello then
-        for i = 0, 8 do rect((i * 29 + 7) % 124 + 2, (i * 11 + 4) % 28 + 2, 1, 1, shade(GOLD, .35 + .35 * math.sin(t / 220 + i * 1.7))) end
-        local k = smooth(t / 400) * smooth((shown.hello - t) / 300)
-        mid("RARE PLANE", 64, 0, shade(GOLD, k))
-        midBig(fit(shown.kind ~= "" and shown.kind or shown.name, 124, BIG, 2, true), 64, 9, shade(WHITE, k))
-        mid(shown.name, 64, 25, shade(GOLD, k))
+        hello(shown, t)
       else draw(shown, t - shown.hello, #order, at, leaving and math.min(1, (ctx.monoMs - leaving) / 800) or 0) end
       state.now = shown.name .. (shown.number and " " .. shown.number or "") .. (shown.from and ", " .. shown.from .. " to " .. shown.to or shown.call ~= "" and " " .. shown.call or "")
       return

@@ -144,10 +144,54 @@ class FlightGlance(unittest.TestCase):
                 b.at(ms)
 
 
+@need
+class OverTheClock(unittest.TestCase):
+    """the plane right overhead, raised by the board for a few seconds (ctx.popup)"""
+    def card(self, p, seconds=7):
+        b = Board()
+        b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": "a", "seconds": seconds}, "next": 60, "planes": [p]}}})
+        return lambda ms: b.at(50000 + ms, popup=True, elapsedMs=ms)
+
+    def test_it_comes_holds_and_goes(self):
+        at = self.card(plane())
+        self.assertFalse(lit(at(0)))
+        held = at(2000)
+        self.assertTrue(lit(held, 0, 28))
+        self.assertTrue(lit(held, 32, 128, 25))   # the model
+        self.assertEqual(lit(at(6000)), lit(held))
+        self.assertFalse(lit(at(7000)))
+
+    def test_its_line_is_the_model_and_nothing_else(self):
+        at = self.card(plane(kind="private", airline=None, number=None, mark=None, type="CESSNA 172", feet=2400))
+        self.assertEqual({frozenset(lit(at(ms), 3, 125, 25)) for ms in range(1500, 6000, 250)}.__len__(), 1)
+
+    def test_a_rare_one_says_so_first(self):
+        at = self.card(plane(type="AIRBUS A380", rare=True), 8)
+        self.assertGreater(len(lit(at(1000), 0, 128, 9, 23)), 100)
+        self.assertTrue(lit(at(5000), 0, 28))
+        self.assertFalse(lit(at(8000)))
+
+    def test_with_no_plane_it_draws_a_made_up_one(self):
+        b = Board()
+        self.assertGreater(len(lit(b.at(3000, popup=True, elapsedMs=3000))), 200)
+
+    def test_its_own_turn_is_as_before(self):
+        b = Board()
+        b.at(1000, popup=True, elapsedMs=0)
+        b.news([])
+        b.at(9000)
+        self.assertEqual(b.now(), "Quiet sky")
+
+
 class Manifest(unittest.TestCase):
     def test_it_asks_mooboard_and_nobody_else(self):
         man = json.loads((FLIGHT / "mooboard.json").read_text(encoding="utf-8"))
-        self.assertEqual([s["url"].split("?")[0] for s in man["sources"]], ["https://api.mooboard.co/flights/near"])
+        self.assertEqual([s["url"].split("?")[0] for s in man["sources"]],
+                         ["https://api.mooboard.co/flights/near", "https://api.mooboard.co/flights/over"])
+        # its card over the clock is off until someone turns it on
+        self.assertEqual(man["sources"][1]["card"], {"on": "overhead", "every": "every"})
+        self.assertIs(next(s for s in man["settings"] if s["key"] == "overhead")["default"], False)
+        self.assertEqual(man["minFirmware"], "0.5.1")
         self.assertIn("ODbL", man["description"])
 
 
