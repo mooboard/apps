@@ -1,0 +1,41 @@
+{
+  "format": 2,
+  "id": "cross-stitch",
+  "name": "Cross Stitch",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "The time sewn into linen, one light for each stitch.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "cloth",
+      "type": "choice",
+      "label": "Cloth",
+      "default": "Linen",
+      "options": [
+        "Linen",
+        "Navy",
+        "Sage",
+        "Rose"
+      ]
+    },
+    {
+      "key": "flowers",
+      "type": "choice",
+      "label": "Flowers",
+      "default": "Blue",
+      "options": [
+        "Blue",
+        "Pink",
+        "Gold",
+        "White"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds",
+    "color"
+  ]
+}

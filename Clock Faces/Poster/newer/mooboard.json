@@ -1,0 +1,39 @@
+{
+  "format": 2,
+  "id": "poster",
+  "name": "Poster",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "Huge black and red type on soft white, cut off by the edges.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "paper",
+      "type": "choice",
+      "label": "Paper",
+      "default": "Cream",
+      "options": [
+        "Cream",
+        "Yellow",
+        "Mint",
+        "Pink"
+      ]
+    },
+    {
+      "key": "side",
+      "type": "choice",
+      "label": "Date side",
+      "default": "Right",
+      "options": [
+        "Right",
+        "Left"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds",
+    "color"
+  ]
+}

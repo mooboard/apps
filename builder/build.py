@@ -270,7 +270,7 @@ ICON = 32
 NAME_MAX = 24
 DESCRIPTION_MAX = 80
 KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "api", "requires",
-        "boards", "cores", "settings", "controls", "lights", "spots", "slide")   # the last two are a clock face's
+        "boards", "cores", "settings", "controls", "lights", "spots", "slide", "takes")   # the last three are a clock face's
 # u931 c8920 + the firmware's app api levels, vendored from its tools/api/levels.json: each level's first firmware and
 # the parts an app may require
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "levels.json"), encoding="utf-8") as _levels:
@@ -619,6 +619,8 @@ def check_controls(controls, settings, where):
 def check_sheet(man, where):
     """settings and controls only for a catalog renderer and only the keys its firmware table takes c2911"""
     settings, controls = man.get("settings", []), man.get("controls", [])
+    if man["uses"] == faces.USES and "controls" not in man:   # its settings are its own, checked with it (faces.load)
+        return
     if man["uses"] not in CATALOG_USES:
         if "settings" in man or "controls" in man:
             raise Refused("%s: a %s app takes no settings or controls" % (where, man["uses"]))

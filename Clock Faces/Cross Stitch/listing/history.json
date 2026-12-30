@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.1",
+    "date": "2026-12-30",
+    "notes": "Show seconds sews a border, a stitch a second. Pick the cloth and the flowers, and the thread takes the clock color."
+  },
+  {
     "version": "1.0",
     "date": "2026-12-23",
     "notes": "First release."

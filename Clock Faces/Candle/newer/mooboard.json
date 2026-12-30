@@ -1,0 +1,40 @@
+{
+  "format": 2,
+  "id": "candle",
+  "name": "Candle",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "The colon is a candle that lights the numbers beside it.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "flame",
+      "type": "choice",
+      "label": "Flame",
+      "default": "Gold",
+      "options": [
+        "Gold",
+        "Blue",
+        "Green",
+        "Pink"
+      ]
+    },
+    {
+      "key": "wax",
+      "type": "choice",
+      "label": "Wax",
+      "default": "Red",
+      "options": [
+        "Red",
+        "Ivory",
+        "Green",
+        "Blue"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds"
+  ]
+}

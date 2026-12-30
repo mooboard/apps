@@ -33,6 +33,10 @@ KIT = os.path.isfile(os.path.join(FIRMWARE, "tools", "faces", "build.py")) and \
     all(importlib.util.find_spec(n) for n in ("numpy", "PIL"))
 # the first eight on the owner's page and the fourteen of 0.5.0-alpha.3, the only ones offered
 SPOTTED = {"mercury": 2, "ribbon": 2, "clay": 2, "night-train": 1}   # how many spots 1.1.0 has
+# what 0.5.1's boards get: the version, how many settings, and what it takes
+BOTH = ["seconds", "color"]
+ASKED = {"candle": ("1.1.0", 2, BOTH[:1]), "night-train": ("1.2.0", 2, BOTH[:1]), "overprint": ("1.1.0", 2, BOTH[:1]), "mercury": ("1.2.0", 2, BOTH),
+         **{k: ("1.1.0", 2, BOTH) for k in ("card", "citrus", "cross-stitch", "high-tide", "night-windows", "poster")}}
 OFFERED = {"bloom": "Bloom", "high-tide": "High Tide", "cut-out": "Cut Out", "wet-paint": "Wet Paint", "citrus": "Citrus",
            "brush-ink": "Ink", "cross-stitch": "Cross Stitch", "sun-print": "Sun Print", "overprint": "Overprint",
            "poster": "Poster", "paper-stack": "Paper Stack", "prism": "Prism", "loupe": "Loupe", "card": "Card",
@@ -101,7 +105,7 @@ class FacesTest(unittest.TestCase):
             self.refused(self.tree(files={name: b"{}"}), "data/face.bin alone")
 
     def test_it_takes_plain_fields_alone(self):
-        self.refused(self.tree(settings=[]), "settings")
+        self.refused(self.tree(settings=[]), "settings are one to four choices")
         for field, value, why in (("api", 1, "api"), ("cores", {"font-nunito": "^1.0.0"}, "cores"), ("lights", {}, "light"),
                                   ("controls", [], "controls")):
             self.refused(self.tree(**{field: value}), why)
@@ -109,6 +113,25 @@ class FacesTest(unittest.TestCase):
         tree = Tree(self)
         tree.app("Tools", "Star Clock", man(category="Tools"), {"face.bin": data()})
         self.refused(tree, "a face is a Clock Faces app")
+
+    PAPER = {"key": "paper", "type": "choice", "label": "Paper", "default": "Cream", "options": ["Cream", "Mint"]}
+
+    def test_settings_and_takes_are_the_boards(self):
+        """what 0.5.1 reads: one to four choices, and the seconds, the color, or both, on a level 3 file"""
+        body, good = data(level=3), dict(minFirmware="0.5.1", settings=[self.PAPER], takes=["seconds", "color"])
+        row = next(r for r in self.index(self.tree(body, **good).build())["apps"] if r["id"] == "star-clock")
+        self.assertEqual("0.5.1", row["minFirmware"])
+        self.assertFalse({"settings", "takes"} & set(row))   # in the package alone, as spots are
+        self.tree(body, minFirmware="0.5.1", takes=["seconds"]).build()
+        for changes, why in ((dict(minFirmware="0.5.0"), "need minFirmware 0.5.1"),
+                             (dict(takes=["color", "seconds"]), "takes is"), (dict(takes=[]), "takes is"), (dict(takes=["sound"]), "takes is"),
+                             (dict(settings=[{"key": "a", "type": "toggle", "label": "A", "default": True}]), "one to four choices"),
+                             (dict(settings=[dict(self.PAPER, key="k%d" % n) for n in range(5)]), "one to four choices"),
+                             (dict(settings=[dict(self.PAPER, default="Plaid")]), "hold the default"),
+                             (dict(settings=[self.PAPER, self.PAPER]), "twice")):
+            self.refused(self.tree(body, **dict(good, **changes)), why)
+        self.refused(self.tree(**good), "is level 3, and this one is 1")
+        self.refused(self.tree(body, minFirmware="0.5.1"), "is level 3, and this one is 3")
 
     # ---- the file ---------------------------------------------------------------------------------------------------
 
@@ -162,6 +185,15 @@ def icon(app_id, body): return pathlib.Path(__file__ + ".png").read_bytes()
         self.refused(tree, "one whole commit")
         os.remove(os.path.join(tree.root, "faces-firmware.txt"))
         self.refused(tree, "faces-firmware.txt is missing")
+        # an earlier release's stays only beside a newer one
+        tree.write("faces-firmware.txt", "b" * 40 + "\n" + "a" * 40 + "\n")
+        self.refused(tree, "Clock Faces/Star Clock is built at aaaaaaaaa")
+        both = self.newer()
+        both.write("faces-firmware.txt", "b" * 40 + "\n" + "a" * 40 + "\n")
+        self.refused(both, "Clock Faces/Star Clock/newer is built at aaaaaaaaa")
+        record = json.loads(read(os.path.join(both.root, self.BASE, "newer", "face.json")))
+        both.write(self.BASE + "newer/face.json", json.dumps(dict(record, firmware="b" * 40)))
+        both.build()
 
     def test_a_signed_build_makes_every_face_again(self):
         body, repo, keys = data(), tempfile.mkdtemp(), tempfile.mkdtemp()
@@ -394,13 +426,29 @@ class RepoFacesTest(unittest.TestCase):
         self.assertEqual(set(OFFERED), set(self.faces) & set(listed))
 
     def test_the_ones_with_spots_keep_the_version_older_boards_run(self):
-        self.assertEqual(set(SPOTTED), {k for k, (folder, _) in self.faces.items() if os.path.isdir(os.path.join(folder, "newer"))})
+        self.assertEqual(set(SPOTTED) | set(ASKED), {k for k, (folder, _) in self.faces.items() if os.path.isdir(os.path.join(folder, "newer"))})
         for app_id, spots in SPOTTED.items():
+            if app_id in ASKED:   # 0.5.0's boards run 1.1.0, with its spots
+                own = self.faces[app_id][1]
+                self.assertEqual(("1.1.0", "0.5.0-alpha.3", spots), (own["version"], own["minFirmware"], len(own["spots"])))
+                continue
             folder, own = self.faces[app_id]
             new = json.loads(read(os.path.join(folder, "newer", "mooboard.json")))
             self.assertEqual(("1.0.0", "0.5.0", "1.1.0", "0.5.0-alpha.3"), (own["version"], own["minFirmware"], new["version"], new["minFirmware"]))
             self.assertEqual(spots, len(new["spots"]))
             self.assertFalse({"spots", "slide"} & set(own))
+
+    def test_the_ones_with_settings_leave_0_5_0_its_own(self):
+        for app_id, (version, settings, takes) in ASKED.items():
+            folder, own = self.faces[app_id]
+            new = json.loads(read(os.path.join(folder, "newer", "mooboard.json")))
+            with self.subTest(app_id):
+                self.assertEqual((version, "0.5.1", settings, takes), (new["version"], new["minFirmware"], len(new["settings"]), new["takes"]))
+                self.assertFalse({"settings", "takes"} & set(own))
+                self.assertLess(build.firmware_floor(own["minFirmware"]), build.firmware_floor("0.5.1"))
+                self.assertLess(read(os.path.join(folder, "data", "face.bin"))[6], 3)
+                self.assertEqual(own.get("spots"), new.get("spots"))
+                self.assertEqual(new["description"], own["description"])
 
     def test_the_words_are_one_short_plain_sentence(self):
         for app_id, (folder, got) in self.faces.items():
@@ -408,7 +456,7 @@ class RepoFacesTest(unittest.TestCase):
             with self.subTest(app_id):
                 self.assertRegex(words, r"^[A-Z][^.;:]*\.$")
                 self.assertIsNone(re.search("[-\u2013\u2014]", words))
-                self.assertEqual("0.5.0", got["minFirmware"])
+                self.assertEqual("0.5.0-alpha.3" if app_id in SPOTTED and app_id in ASKED else "0.5.0", got["minFirmware"])
 
     @unittest.skipUnless(KIT, "needs the firmware's face kit, numpy, and pillow")
     def test_every_one_is_what_the_pinned_firmware_makes(self):
@@ -416,7 +464,7 @@ class RepoFacesTest(unittest.TestCase):
             faces.at_pin(FIRMWARE, build, REPO)
         except build.Refused as elsewhere:
             self.skipTest(str(elsewhere))
-        self.assertEqual(len(self.faces) + len(SPOTTED), faces.verify(REPO, FIRMWARE, build))
+        self.assertEqual(len(self.faces) + len(set(SPOTTED) | set(ASKED)), faces.verify(REPO, FIRMWARE, build))
 
     @unittest.skipUnless(KIT, "needs the firmware's face kit, numpy, and pillow")
     def test_the_firmwares_player_opens_and_plays_every_one(self):

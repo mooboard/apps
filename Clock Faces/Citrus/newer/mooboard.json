@@ -1,0 +1,42 @@
+{
+  "format": 2,
+  "id": "citrus",
+  "name": "Citrus",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "A cut fruit colors in slice by slice through the hour.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "fruit",
+      "type": "choice",
+      "label": "Fruit",
+      "default": "By the day",
+      "options": [
+        "By the day",
+        "Orange",
+        "Lime",
+        "Lemon",
+        "Grapefruit"
+      ]
+    },
+    {
+      "key": "paper",
+      "type": "choice",
+      "label": "Paper",
+      "default": "Butter",
+      "options": [
+        "Butter",
+        "Mint",
+        "Pink",
+        "Sky"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds",
+    "color"
+  ]
+}

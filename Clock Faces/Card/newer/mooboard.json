@@ -1,0 +1,41 @@
+{
+  "format": 2,
+  "id": "card",
+  "name": "Card",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "A card with the time, the weather, and the next thing to do.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "paper",
+      "type": "choice",
+      "label": "Card",
+      "default": "Cream",
+      "options": [
+        "Cream",
+        "Slate",
+        "Sky",
+        "Blush"
+      ]
+    },
+    {
+      "key": "tiles",
+      "type": "choice",
+      "label": "Tiles",
+      "default": "Blue and rose",
+      "options": [
+        "Blue and rose",
+        "Green and gold",
+        "Plum and teal",
+        "Gray"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds",
+    "color"
+  ]
+}

@@ -2,7 +2,8 @@
 """Clock faces as data (the firmware's docs/face-packages.md): pictures and drawing lines the board plays, with no code.
 
 An app folder is a face when its mooboard.json has "uses": "face". It is Clock Faces/<Name>/ with:
-  mooboard.json   format 2, minFirmware 0.5.0 or later, and no settings, controls, lights, cores, or api
+  mooboard.json   format 2, minFirmware 0.5.0 or later, and no controls, lights, cores, or api. "settings" (one to four
+                  choices) and "takes" (Show seconds, the clock color) are for 0.5.1 and later
   icon.png        32x32, cut from the face itself by pack
   data/face.bin   the face, and nothing beside it
   face.json       {"source": "clock-faces/<id>", "firmware": "<sha it was built from>", "sha256": "<face.bin's>"}
@@ -21,7 +22,9 @@ others are, and left out of the index, the packages, and listings.json.
 
 faces-firmware.txt there is the one firmware commit every face is built from, the release's. Each build refuses a face
 packed at another one. A signed build makes every face again from the firmware repo at that commit, and refuses any that
-isn't, byte for byte, the one here. So a new release head goes in the file, and then every face is packed again.
+isn't, byte for byte, the one here. So a new release head goes in the file, and then every face is packed again. The lines
+under it are earlier releases' commits. A face with a newer/ may stay as one of them made it, since the newest firmware
+draws only the newer one, and boards already have this file.
 
   python3 builder/faces.py pack "Clock Faces/Candle" ... --firmware FIRMWARE_REPO
       builds data/face.bin and icon.png from the firmware's clock-faces/, checks them there, and writes face.json, and
@@ -51,15 +54,17 @@ FILE = "face.bin"
 RECORD = "face.json"
 WAITING = "waiting.txt"
 PIN = "faces-firmware.txt"
-KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "boards", "spots", "slide")
+KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "boards", "settings", "spots", "slide", "takes")
 FILES = ("mooboard.json", "icon.png", "data", RECORD, "listing", "README.md", "LICENSE")
 NEWER = "newer"
+ASKS_FIRMWARE = "0.5.1"            # the first that reads settings and takes, and plays level 3
+TAKES = ("seconds", "color")
 SPOTS_FIRMWARE = "0.5.0-alpha.3"   # the first that reads spots, slide, and index3.json's "newer"
 # pw_apps Manifest.cpp readPackSpots, but for "pick" and "own", which no face here uses yet
 SPOT_KEYS = ("topLeft", "topRight", "bottomLeft", "bottomRight", "top", "bottom", "left", "right")
 SPOTS_MAX, SLIDE_MAX = 4, 32
 # pw_faces Pack.h kMagic, kFormat, kLevel, kHeadBytes, kFileMax, kBodyMax
-MAGIC, FORMAT, LEVEL, HEADER = b"MBFC", 1, 1, 16
+MAGIC, FORMAT, LEVEL, HEADER = b"MBFC", 1, 3, 16
 FILE_CAP, BODY_CAP = 256 * 1024, 1024 * 1024
 
 
@@ -74,13 +79,18 @@ def waiting(root):
 
 def pinned(root, build):
     """the firmware commit every face here is built from"""
+    return pins(root, build)[0]
+
+
+def pins(root, build):
+    """that commit, then the earlier releases' whose files newer/ leaves as they are"""
     path = os.path.join(root, PIN)
     if not os.path.isfile(path):
         raise build.Refused("%s is missing: it names the firmware commit the clock faces are built from" % PIN)
-    sha = build._read(path).decode("utf-8", "replace").strip()
-    if not re.fullmatch("[0-9a-f]{40}", sha):
-        raise build.Refused("%s must be one whole commit" % PIN)
-    return sha
+    shas = build._read(path).decode("utf-8", "replace").split()
+    if not shas or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in shas) or len(set(shas)) != len(shas):
+        raise build.Refused("%s must be one whole commit, and any earlier ones under it" % PIN)
+    return shas
 
 
 def check_waiting(root, ids, build):
@@ -132,6 +142,23 @@ def check_spots(man, where, build):
         raise build.Refused("%s: spots need minFirmware %s or later" % (where, SPOTS_FIRMWARE))
 
 
+def check_asks(man, level, where, build):
+    """a face's settings and takes as the board reads them (pw_apps Manifest.cpp readPackAsks), with the level they need"""
+    settings, takes = man.get("settings"), man.get("takes")
+    if settings is not None:
+        build.check_settings(settings, where)
+        if not 1 <= len(settings) <= 4 or any(s["type"] != "choice" for s in settings) \
+                or any(not " " <= c <= "~" for s in settings for word in s["options"] for c in word):
+            raise build.Refused("%s: a face's settings are one to four choices of plain letters" % where)
+    if takes is not None and takes not in ([TAKES[0]], [TAKES[1]], list(TAKES)):
+        raise build.Refused("%s: takes is seconds, color, or both" % where)
+    asks = settings is not None or takes is not None
+    if asks != (level > 2):
+        raise build.Refused("%s: a face with settings or takes is level 3, and this one is %d" % (where, level))
+    if asks and build.firmware_floor(man["minFirmware"]) < build.firmware_floor(ASKS_FIRMWARE):
+        raise build.Refused("%s: settings and takes need minFirmware %s or later" % (where, ASKS_FIRMWARE))
+
+
 def load_newer(root, category, folder, own, build, floor=None):
     """(manifest, icon, package, file name) of a face's version for newer boards, or None"""
     if not os.path.isdir(os.path.join(root, category, folder, NEWER)):
@@ -181,6 +208,7 @@ def load(root, category, folder, build, floor=None, inner=None):
         raise build.Refused("%s: a face is data/%s alone" % (where, FILE))
     body = build._read(os.path.join(data, FILE))
     man["unpacked"] = unpacked(body, "%s/data/%s" % (where, FILE), build)
+    check_asks(man, body[6], where + "/mooboard.json", build)
     try:
         record = json.loads(build._read(os.path.join(base, RECORD)).decode("utf-8"), object_pairs_hook=build._unique)
     except ValueError:
@@ -188,8 +216,8 @@ def load(root, category, folder, build, floor=None, inner=None):
     if not isinstance(record, dict) or set(record) != {"source", "firmware", "sha256"} \
             or record["source"] != "clock-faces/" + man["id"] or not re.fullmatch("[0-9a-f]{40}", str(record["firmware"])):
         raise build.Refused('%s/%s is {"source": "clock-faces/%s", "firmware": sha, "sha256": hex}' % (where, RECORD, man["id"]))
-    pin = pinned(root, build)
-    if record["firmware"] != pin:
+    pin, *earlier = pins(root, build)
+    if record["firmware"] != pin and not (record["firmware"] in earlier and not inner and os.path.isdir(os.path.join(base, NEWER))):
         raise build.Refused("%s is built at %s, and %s names %s: pack it there" % (where, record["firmware"][:9], PIN, pin[:9]))
     if record["sha256"] != hashlib.sha256(body).hexdigest():
         raise build.Refused("%s/data/%s is not the file the firmware's checker passed (%s)" % (where, FILE, RECORD))
@@ -253,6 +281,9 @@ def verify(root, firmware, build):
         base = os.path.join(root, CATEGORY, folder)
         man = json.loads(build._read(os.path.join(base, "mooboard.json")))
         app_id = man["id"]
+        if os.path.isdir(os.path.join(base, NEWER)):   # as an earlier release made it, by its sha256 (load)
+            if json.loads(build._read(os.path.join(base, RECORD)))["firmware"] in pins(root, build)[1:]:
+                continue
         if app_id in made.names() and not os.path.isdir(os.path.join(base, NEWER)):
             check_fields(man, made, "%s/%s" % (CATEGORY, folder), build)
         body = made.face(app_id).bytes() if app_id in made.names() else None
@@ -263,9 +294,11 @@ def verify(root, firmware, build):
 
 
 def check_fields(man, made, where, build):
-    """a face's version and spots are the firmware's"""
-    own = made.spec(man["id"])
-    for key, none in (("version", None), ("spots", None), ("slide", 0)):
+    """a face's version, spots, and settings are the firmware's"""
+    own = dict(made.spec(man["id"]))
+    if own.get("settings"):
+        own["settings"] = made.settings_of(man["id"])
+    for key, none in (("version", None), ("settings", None), ("spots", None), ("slide", 0), ("takes", None)):
         if own.get(key, none) != man.get(key, none):
             raise build.Refused("%s: %s is %s in the pinned firmware, not %s" % (
                 where, key, json.dumps(own.get(key, none)), json.dumps(man.get(key, none))))
@@ -289,6 +322,9 @@ def pack(app, firmware, build, root):
             moved.pop("slide", None)
             moved.update({"slide": own["slide"]} if own.get("slide") else {})
             check_spots(moved, app, build)
+        if own.get("settings") or own.get("takes"):   # and what it takes
+            moved = dict(moved, settings=faces.settings_of(man["id"]), takes=own["takes"])
+            moved = {k: moved[k] for k in KEYS if moved.get(k)}
         check_fields(moved, faces, app, build)
     face = faces.face(man["id"])
     body = face.bytes()

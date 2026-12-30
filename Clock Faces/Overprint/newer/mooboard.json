@@ -1,0 +1,38 @@
+{
+  "format": 2,
+  "id": "overprint",
+  "name": "Overprint",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "Four big numbers in see through ink that mix where they cross.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "inks",
+      "type": "choice",
+      "label": "Inks",
+      "default": "Pop",
+      "options": [
+        "Pop",
+        "Primary",
+        "Berry",
+        "Garden"
+      ]
+    },
+    {
+      "key": "press",
+      "type": "choice",
+      "label": "Print",
+      "default": "Loose",
+      "options": [
+        "Loose",
+        "Still"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds"
+  ]
+}
