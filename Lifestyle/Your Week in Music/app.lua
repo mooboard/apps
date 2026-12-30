@@ -29,11 +29,18 @@ local lastElapsed = nil
 local restarted = true
 local wantShow = false
 local wantClear = false
-local clearedUntil = nil
+local clearedAt = nil
 local cuedTop = false
 local wasPopup = false
 local askCleared = false
 local waitingSince = nil
+local askedNext = nil
+local freshMinutes = true
+
+-- the board's clock wraps at 49 days
+local function since(now, was)
+  return (now - was) & 0xffffffff
+end
 
 -- write state only when changed
 local function setState(key, val)
@@ -113,6 +120,7 @@ end
 local function clearPopupAsk()
   if state.next ~= nil or not askCleared then
     state.next = nil
+    askedNext = nil
     askCleared = true
     if popup and popup.clear then
       popup.clear()
@@ -130,8 +138,9 @@ local function syncPopup(ctx)
   if not ctx.timeValid then return end
   local wanted = nextSunday19(ctx)
   local cur = state.next
-  if not cur or cur <= ctx.epochSec or math.abs(wanted - cur) > 5 then
+  if not cur or cur <= ctx.epochSec or math.abs(wanted - cur) > 5 or askedNext ~= wanted then
     setState("next", wanted)
+    askedNext = wanted
     if popup and popup.live then
       popup.live(wanted, 900, 604800)
     end
@@ -148,7 +157,12 @@ local function syncReadouts(w, forceEmpty)
   end
   local pw = plays and plays.week
   if w and w.minutes ~= nil then
-    setState("minutes", tostring(w.minutes))
+    -- each change is written to flash, so by tens while it stays up
+    local had = tonumber(state.minutes)
+    if freshMinutes or not had or math.abs(w.minutes - had) >= 10 then
+      setState("minutes", tostring(w.minutes))
+    end
+    freshMinutes = false
   elseif pw and (pw.minutes or 0) > 0 then
     setState("minutes", tostring(pw.minutes))
   else
@@ -369,6 +383,7 @@ return {
   end,
   resume = function()
     restarted = true
+    freshMinutes = true
   end,
   settings = function()
     if not settings.count then
@@ -390,17 +405,16 @@ return {
 
     if wantClear then
       wantClear = false
-      clearedUntil = ctx.monoMs + 2000
+      clearedAt = ctx.monoMs
+      freshMinutes = true
     end
 
     local w, prefix, words, isWeek = pickWeek(ctx)
-    local clearing = clearedUntil ~= nil and ctx.monoMs < clearedUntil
-    if clearedUntil and not clearing then
-      clearedUntil = nil
+    local clearing = clearedAt ~= nil and since(ctx.monoMs, clearedAt) < 2000
+    if clearedAt and not clearing then
+      clearedAt = nil
       restarted = true
     end
-
-    syncReadouts(w, clearing)
 
     if ctx.popup and not wasPopup then
       restarted = true
@@ -423,6 +437,7 @@ return {
     end
 
     if clearing then
+      syncReadouts(nil, true)
       local cw = screen.measure("Cleared", 11)
       screen.text("Cleared", (128 - cw) // 2, 20, 11, pal.mint)
       return
@@ -431,7 +446,7 @@ return {
     -- the counts take a moment to come
     if settings.count and plays.on == nil then
       waitingSince = waitingSince or ctx.monoMs
-      if ctx.monoMs - waitingSince < 10000 then
+      if ctx.popup or since(ctx.monoMs, waitingSince) < 10000 then
         local ww = screen.measure("Your week in music", 9)
         screen.text("Your week in music", (128 - ww) // 2, 19, 9, pal.mint)
         restarted = true
@@ -440,6 +455,7 @@ return {
     else
       waitingSince = nil
     end
+    syncReadouts(w, false)
 
     local isOn = settings.count and true or false
     if plays and plays.on ~= nil then
@@ -476,8 +492,7 @@ return {
     local totalMs = 7500 + otherDur + 6000 + (hasArtist and 5000 or 0)
     local numParts = 2 + nSongs + (hasArtist and 1 or 0)
 
-    local showMs = ctx.monoMs - showStart
-    if showMs < 0 then showMs = 0 end
+    local showMs = since(ctx.monoMs, showStart)
 
     if showMs >= totalMs then
       if ctx.popup then

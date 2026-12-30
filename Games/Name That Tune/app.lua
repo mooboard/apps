@@ -198,7 +198,7 @@ end
 local function answerWords(song)
   local t = song.title or ""
   local a = song.artist or ""
-  return cutUtf8(t .. " by " .. a, 60)
+  return cutUtf8(cutUtf8(t, 60) .. " by " .. cutUtf8(a, 60), 60)
 end
 
 -- reveal answer with sound cue
@@ -206,7 +206,6 @@ local function triggerAnswer(ctx, song)
   answered = true
   revealMono = ctx.monoMs
   wantReveal = false
-  showMusic()
   setState("answer", answerWords(song))
   if lights and lights.cue then
     lights.cue("levelClear")
@@ -253,8 +252,7 @@ end
 
 -- draw revealed song and cover
 local function drawAnswered(ctx, song, pal)
-  local ansMs = ctx.monoMs - revealMono
-  if ansMs < 0 then ansMs = 0 end
+  local ansMs = (ctx.monoMs - revealMono) & 0xffffffff
 
   local title = cutUtf8(song.title or "", 120)
   local tw = screen.measure(title, 11)
@@ -339,12 +337,17 @@ return {
     end
     frameMono = ctx.monoMs
 
+    -- while it is open, so a new song under another card stays hidden too
+    if music and music.hide then
+      music.hide("Name that tune")
+      hiding = true
+    end
+
     local song = ctx.song
     if not song then
       songId = nil
       answered = false
       wantReveal = false
-      showMusic()
       setState("answer", "Hidden")
       drawNoSong(ctx, pal)
       return
@@ -373,14 +376,9 @@ return {
     end
 
     if not answered then
-      if music and music.hide then
-        music.hide("Name that tune")
-        hiding = true
-      end
       setState("answer", "Hidden")
       drawGuessing(ctx, song, pal)
     else
-      showMusic()
       setState("answer", answerWords(song))
       drawAnswered(ctx, song, pal)
     end
