@@ -172,84 +172,162 @@ local function stars(ctx, n)
   for i = 1, n do
     local x = (i * 37) % 126 + 1
     local y = (i * 17) % 30 + 1
-    if (ctx.monoMs // 300 + i) % 5 ~= 0 then screen.pixel(x, y, "#3a4650") end
+    if (ctx.monoMs // 300 + i) % 5 ~= 0 then screen.pixel(x, y, i % 4 == 0 and "#8a98b0" or "#3a4650") end
+  end
+end
+
+-- a round disc a row at a time, r rows from its middle to its rim
+local function disc(cx, cy, r, color)
+  for dy = -r, r do
+    local w = math.floor(math.sqrt((r + 0.4) ^ 2 - dy * dy))
+    screen.rect(cx - w, cy + dy, 2 * w + 1, 1, color, true)
   end
 end
 
 -- earth's edge and the station's orbit share one center, so the station curves with the earth
 local EX, EY, EARTH, ORBIT = 20, 70, 48, 58
-local SWING = math.asin(17 / ORBIT)
+local SWING = math.asin(14 / ORBIT)
+-- land and cloud on the globe, each row's runs: from, length, and what it is, 80 dots around
+local GROUND = {
+  {{4, 9, "g"}, {30, 14, "g"}, {52, 5, "w"}, {60, 8, "g"}},
+  {{2, 13, "g"}, {18, 6, "w"}, {31, 15, "g"}, {61, 9, "g"}},
+  {{3, 12, "g"}, {17, 9, "w"}, {33, 11, "g"}, {48, 7, "w"}, {63, 5, "g"}},
+  {{6, 8, "g"}, {35, 7, "g"}, {47, 10, "w"}, {71, 6, "w"}},
+  {{8, 5, "g"}, {24, 7, "w"}, {36, 5, "g"}, {70, 8, "w"}},
+  {{9, 3, "g"}, {37, 4, "g"}, {58, 9, "g"}},
+  {{38, 3, "g"}, {57, 11, "g"}},
+  {{14, 8, "w"}, {59, 8, "g"}},
+}
+local PAINT = {g = "#2f8a46", w = "#a8c4d8"}
 
-local function drawIss(ctx, st)
-  stars(ctx, 14)
+local function globe(ctx)
   for x = 2, 38 do
     local dx = x - EX
     local top = math.floor(EY - math.sqrt(EARTH * EARTH - dx * dx) + 0.5)
-    screen.rect(x, top + 1, 1, 31 - top, "#0e3a52", true)
+    screen.rect(x, top + 1, 1, 31 - top - 1, "#0e4a7a", true)
+    -- the ground turns under it
+    local at = (x + ctx.monoMs // 260) % 80
+    for row = 1, #GROUND do
+      if top + row <= 30 then
+        for _, run in ipairs(GROUND[row]) do
+          if at >= run[1] and at < run[1] + run[2] then screen.pixel(x, top + row, PAINT[run[3]]) end
+        end
+      end
+    end
+    screen.pixel(x, top - 1, "#0a2c48")
     screen.pixel(x, top, "#1f7aa8")
   end
-  local a = (ctx.monoMs % 6000) / 6000
+end
+
+local function drawIss(ctx, st)
+  stars(ctx, 14)
+  globe(ctx)
+  local a = (ctx.monoMs % 9000) / 9000
   local t = (a * 2 - 1) * SWING
   local sx = math.floor(EX + ORBIT * math.sin(t) + 0.5)
   local sy = math.floor(EY - ORBIT * math.cos(t) + 0.5)
   screen.rect(sx - 1, sy, 3, 1, "#c8ced8", true)
-  screen.rect(sx - 3, sy - 1, 2, 3, "#3caaff", true)
-  screen.rect(sx + 2, sy - 1, 2, 3, "#3caaff", true)
-  screen.text("ISS", 46, 9, 6, "#6f8793")
-  local text, color = st.text, st.color
-  screen.text(text, 46, 25, st.size, color)
+  for _, x in ipairs({sx - 5, sx - 3, sx + 3, sx + 5}) do
+    screen.rect(x, sy - 2, 1, 5, "#3caaff", true)
+  end
+  for _, x in ipairs({sx - 4, sx + 4}) do
+    screen.rect(x, sy - 2, 1, 5, "#ffb84c", true)
+  end
+  screen.pixel(sx - 2, sy, "#8a98b0")
+  screen.pixel(sx + 2, sy, "#8a98b0")
+  screen.text("SPACE STATION", 46, 9, 6, "#8fa6b4")
+  screen.text(st.text, 46, st.text == "OVERHEAD" and 20 or 24, st.size, st.color)
 end
 
+-- the falling stars: start column, start row, speed, and wait
+local FALLS = {{4, 2, 9, 0}, {16, 1, 7, 500}, {2, 10, 10, 1100}, {22, 5, 8, 1600}, {8, 6, 11, 2100}}
+
 local function drawShower(ctx, name, days, m, d)
-  stars(ctx, 10)
-  for i = 0, 2 do
-    local phase = ((ctx.monoMs // 40) + i * 17) % 50
-    local x = 2 + phase - i * 4
-    local y = 2 + (phase * 12) // 50 + i * 7
-    for k = 0, 5 do
-      screen.pixel(x - k, y - k // 2, k == 0 and "#ffffff" or (k < 3 and "#9fd8ff" or "#3a5a70"))
+  stars(ctx, 12)
+  for _, f in ipairs(FALLS) do
+    local t = (ctx.monoMs + 2600 - f[4]) % 2600
+    local run = t * f[3] // 260
+    if run < 44 then
+      for k = 13, 0, -1 do
+        local x, y = f[1] + run - k, f[2] + (run - k) // 2
+        if run - k >= 0 and x <= 41 and y <= 29 then
+          local c = k < 2 and "#ffffff" or k < 5 and "#a8dcff" or k < 9 and "#3f7fb0" or "#1c3a58"
+          screen.pixel(x, y, c)
+          if k < 2 then screen.pixel(x, y + 1, c) end
+        end
+      end
     end
   end
-  screen.text(name, 46, 9, 6, "#6f8793")
-  local line = days <= 0 and (days == 0 and "PEAK TODAY" or "NOW") or (days == 1 and "TOMORROW" or (days .. " DAYS"))
+  screen.text(name, 46, 9, 6, "#a8dcff")
+  local line = days <= 0 and (days == 0 and "TONIGHT" or "NOW") or (days == 1 and "TOMORROW" or (days .. " DAYS"))
   screen.text(line, 46, 21, 9, days <= 1 and "#ffffff" or "#ffb81c")
-  screen.text(when(m, d), 46, 30, 6, "#6f8793")
+  screen.text("METEORS " .. when(m, d), 46, 30, 6, "#8fa6b4")
 end
 
 local function drawEclipse(ctx, e, days)
   local solar = string.sub(e[4], -5) == "SOLAR"
-  local ox = 11 + math.floor(math.sin(ctx.monoMs / 1500) * 4)
+  -- the shadow slides over and off again
+  local slide = math.floor(math.sin(ctx.monoMs / 1900) * 13 + 0.5)
   if solar then
-    screen.circle(16, 16, 11, "#ffb81c")
-    screen.circle(16 + (ox - 11), 16, 10, "#050508")
+    disc(17, 16, 10, "#ffb81c")
+    if math.abs(slide) < 3 then
+      -- its crown shows once the sun is covered
+      for i = 0, 11 do
+        local th = i * math.pi / 6
+        local r = 12 + (ctx.monoMs // 250 + i) % 2
+        screen.pixel(math.floor(17 + r * math.cos(th) + 0.5), math.floor(16 + r * math.sin(th) + 0.5), "#fff0c0")
+      end
+    end
+    disc(17 + slide, 16, 9, "#000000")
   else
-    screen.circle(16, 16, 11, "#c8ced8")
-    screen.circle(16 + (ox - 11) + 4, 16, 10, "#7a1e1e")
+    for dy = -11, 11 do
+      local w = math.floor(math.sqrt(11.4 ^ 2 - dy * dy))
+      for x = -w, w do
+        local dark = (x - slide) ^ 2 + dy * dy <= 132
+        screen.pixel(17 + x, 16 + dy, dark and "#9a2c1c" or "#e8e4d0")
+      end
+    end
   end
-  screen.text(e[4], 36, 9, 6, "#6f8793")
+  local name = string.sub(e[4], 1, 5) == "PART " and "PARTIAL " .. string.sub(e[4], 6) or e[4]
+  screen.text(name, 36, 9, 6, "#8fa6b4")
   screen.text(when(e[2], e[3]), 36, 22, 9, "#ffffff")
-  screen.text(tostring(e[1]) .. "  " .. (days == 0 and "TODAY" or (days .. " DAYS")), 36, 31, 6, "#ffb81c")
+  screen.text(tostring(e[1]) .. "  " .. (days == 0 and "TODAY" or (days .. " DAYS")), 36, 30, 6, "#ffb81c")
 end
+
+-- the moon's seas and craters: column and row from its middle, then size
+local SEAS = {{-5, -4, 2}, {2, -7, 1}, {-7, 2, 1}, {4, -1, 2}, {-2, 5, 1}, {6, 5, 1}, {1, 9, 1}, {-2, -9, 1}}
 
 local function drawMoon(ctx, name, lit, waxing)
   -- lit from the right while waxing in the north, from the left in the south
   local right = waxing ~= ((tonumber(ctx.lat) or 0) < 0)
   for dy = -11, 11 do
-    local w = math.sqrt(121 - dy * dy)
-    local half = math.floor(w + 0.5)
+    local w = math.sqrt(11.4 ^ 2 - dy * dy)
+    local half = math.floor(w)
     screen.rect(16 - half, 16 + dy, 2 * half + 1, 1, "#1a1c22", true)
-    if lit >= 0.02 and w >= 1 then
+    if lit >= 0.02 then
       local t = w * (1 - 2 * lit)
       local x0, x1 = math.floor(16 + t + 0.5), 16 + half
       if not right then x0, x1 = 16 - half, math.floor(16 - t + 0.5) end
-      if x1 >= x0 then screen.rect(x0, 16 + dy, x1 - x0 + 1, 1, "#e8e4d0", true) end
+      if x0 < 16 - half then x0 = 16 - half end
+      if x1 > 16 + half then x1 = 16 + half end
+      if x1 >= x0 then
+        screen.rect(x0, 16 + dy, x1 - x0 + 1, 1, "#e8e4d0", true)
+        for _, s in ipairs(SEAS) do
+          local r = s[3] * s[3] + 1 - (dy - s[2]) * (dy - s[2])
+          if r >= 0 then
+            local n = math.floor(math.sqrt(r))
+            local a, b = math.max(x0, 16 + s[1] - n), math.min(x1, 16 + s[1] + n)
+            if b >= a then screen.rect(a, 16 + dy, b - a + 1, 1, "#aca890", true) end
+          end
+        end
+      end
     end
   end
   local cut = #name
   for i = 1, #name do
     if string.sub(name, i, i) == " " then cut = i break end
   end
-  screen.text("TONIGHT", 36, 9, 6, "#6f8793")
+  screen.text("TONIGHT", 36, 9, 6, "#8fa6b4")
   local pct = tostring(math.floor(lit * 100 + 0.5))
   screen.text(pct .. "% LIT", 126 - (6 * #pct + 27), 9, 6, "#ffb81c")   -- right at 125, 6 a digit at size 6
   screen.text(string.sub(name, 1, cut - 1), 36, 19, 8, "#ffffff")
@@ -304,9 +382,10 @@ return {
       if state.pass ~= nil and state.t0 then
         local rest = state.pass - (ctx.epochSec - state.t0)
         if state.pass == 0 or rest <= 0 then
+          screen.text("LOOK UP", 46, 30, 6, "#ffb84c")
           st.text, st.color, st.size = "OVERHEAD", (ctx.monoMs // 400) % 2 == 0 and "#ffffff" or "#3caaff", 9
         else
-          st.text, st.color, st.size = long(rest), "#3caaff", 11
+          st.text, st.color, st.size = "IN " .. long(rest), "#3caaff", rest >= 36000 and 9 or 11
         end
       elseif state.at and state.up ~= nil and ctx.lat and state.next ~= "waiting for the board's place" then
         st.text, st.color, st.size = "NONE SOON", "#a1b5bd", 9
