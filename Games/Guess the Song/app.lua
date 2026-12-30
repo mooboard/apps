@@ -41,6 +41,7 @@ local frameMono = nil
 local pausedAt = nil
 local wantReveal = false
 local hiding = false
+local held, lateAt = nil, nil   -- the round's own names, and its answer over the next song
 
 -- a room of phones: the server's newest word, made safe
 local room, roomAt, off = nil, 0, 0
@@ -308,6 +309,7 @@ end
 -- begin a new song round
 local function startRound(song)
   songId = song.id
+  held, lateAt = {title = song.title, artist = song.artist}, nil
   gameMs = 0
   answered = false
   revealMono = 0
@@ -422,6 +424,7 @@ end
 local function noRound()
   setState("r", 0)
   setState("done", false)
+  setState("still", false)
 end
 
 return {
@@ -456,7 +459,7 @@ return {
 
     if pausedAt then
       if ctx.monoMs - pausedAt > 600000 then
-        rounds = 0
+        rounds, joined = 0, nil   -- a room says where it is
         if not answered then songId = nil end
         setState("round", "0")
       end
@@ -498,6 +501,24 @@ return {
     end
 
     local song = ctx.song
+    -- a buzz is played to its end, and its answer shown, with the next song already on
+    if room and songId and (not song or song.id ~= songId) and (not answered or lateAt) then
+      setState("still", not (song and song.playing))
+      if room.phase == "buzz" and not answered then
+        drawMissingCover(pal)
+        drawBuzz(ctx, pal)
+        return
+      end
+      if not answered and room.done and room.round == rounds then
+        answered, revealMono, lateAt = true, ctx.monoMs, ctx.monoMs
+        setState("done", true)
+      end
+      if lateAt and ((ctx.monoMs - lateAt) & 0xffffffff) < 5000 then
+        drawAnswered(ctx, held, pal)
+        return
+      end
+      lateAt = nil
+    end
     if not song then
       songId = nil
       answered = false
@@ -526,7 +547,7 @@ return {
       local knownLen = len ~= nil and len > 0
       local nearEnd = knownLen and song.at ~= nil and song.at >= len - 15000
       local timeUp = (not knownLen) and gameMs >= 75000
-      if wantReveal or nearEnd or timeUp then
+      if not buzzed and (wantReveal or nearEnd or timeUp) then
         triggerAnswer(ctx, song)
       end
     else
@@ -536,6 +557,7 @@ return {
     -- what a room reads, and never the song
     setState("r", rounds)
     setState("done", answered)
+    setState("still", not song.playing)
     if not answered then
       setState("answer", "Hidden")
       drawGuessing(ctx, song, pal)

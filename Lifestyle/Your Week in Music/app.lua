@@ -32,20 +32,12 @@ local wantClear = false
 local clearedAt = nil
 local cuedTop = false
 local wasPopup = false
-local askCleared = false
 local waitingSince = nil
-local askedNext = nil
+local asked = nil   -- the Sunday asked for, false once cleared
 
 -- the board's clock wraps at 49 days
 local function since(now, was)
   return (now - was) & 0xffffffff
-end
-
--- write state only when changed
-local function setState(key, val)
-  if state[key] ~= val then
-    state[key] = val
-  end
 end
 
 -- cut text at utf8 boundary
@@ -104,46 +96,28 @@ local function resolveToday(w, isWeek)
   return w.day + 1
 end
 
--- next sunday seven pm epoch
+-- this or the next Sunday at 7 PM, by the wall's clock
 local function nextSunday19(ctx)
   local secToday = ctx.hour * 3600 + ctx.minute * 60 + (ctx.second or 0)
   local target = 19 * 3600
   local days = (7 - ctx.weekday) % 7
-  if days == 0 and secToday >= target then
-    days = 7
-  end
+  if days == 0 and secToday >= target then days = 7 end
   return ctx.epochSec + days * 86400 + target - secToday
 end
 
--- clear scheduled sunday live popup
-local function clearPopupAsk()
-  if state.next ~= nil or not askCleared then
-    state.next = nil
-    askedNext = nil
-    askCleared = true
-    if popup and popup.clear then
-      popup.clear()
-    end
-  end
-end
-
--- schedule weekly sunday live popup
+-- asked for once, and the board keeps it at 7 PM every week + nothing of it is kept here
 local function syncPopup(ctx)
+  if not (popup and popup.live and popup.clear) then return end
   if not settings.count then
-    clearPopupAsk()
+    if asked ~= false then popup.clear() end
+    asked = false
     return
   end
-  askCleared = false
   if not ctx.timeValid then return end
   local wanted = nextSunday19(ctx)
-  local cur = state.next
-  if not cur or cur <= ctx.epochSec or math.abs(wanted - cur) > 5 or askedNext ~= wanted then
-    setState("next", wanted)
-    askedNext = wanted
-    if popup and popup.live then
-      popup.live(wanted, 900, 604800)
-    end
-  end
+  if asked and math.abs(wanted - asked) <= 90 then return end
+  asked = wanted
+  popup.live(wanted, 900, 604800)
 end
 
 -- draw two centered message lines
@@ -348,7 +322,8 @@ return {
   end,
   settings = function()
     if not settings.count then
-      clearPopupAsk()
+      if popup and popup.clear then popup.clear() end
+      asked = false
     end
   end,
   input = function()

@@ -41,7 +41,7 @@
     {"level": 11, "firmware": "0.5.1", "frozen": false,
      "adds": ["manifest.song", "lua.ctx.song", "lua.ctx.open", "lua.screen.picture", "lua.screen.measure",
               "lua.music.hide", "lua.music.show", "manifest.plays", "lua.plays", "lua.music.forget",
-              "lua.popup.live-every"],
+              "lua.popup.live-every", "manifest.setting-help", "manifest.plays-readouts", "lua.popup.every-day"],
      "deprecates": [], "removes": []}
   ]
 }

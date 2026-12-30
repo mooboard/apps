@@ -10,11 +10,15 @@
   "minFirmware": "0.5.1",
   "boards": ["s3", "p4"],
   "settings": [
-    {"key": "count", "type": "toggle", "label": "Count my music", "default": false}
+    {"key": "count", "type": "toggle", "label": "Count my music", "default": false,
+     "help": "Off stops the counting and hides your week. Clear my counts deletes it."}
   ],
   "controls": [
     {"key": "show", "type": "button", "label": "Show my week"},
-    {"key": "clear", "type": "button", "label": "Clear my counts"}
+    {"key": "clear", "type": "button", "label": "Clear my counts"},
+    {"key": "plays_minutes", "type": "readout", "label": "Minutes this week"},
+    {"key": "plays_song", "type": "readout", "label": "Top song"},
+    {"key": "plays_artist", "type": "readout", "label": "Top artist"}
   ],
   "sources": [],
   "plays": "count"
