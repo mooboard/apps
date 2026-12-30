@@ -192,7 +192,10 @@ class Manifest(unittest.TestCase):
         self.assertEqual(man["sources"][1]["card"], {"on": "overhead", "every": "every"})
         self.assertIs(next(s for s in man["settings"] if s["key"] == "overhead")["default"], False)
         self.assertEqual(man["minFirmware"], "0.5.1")
-        self.assertIn("ODbL", man["description"])
+        # nothing here comes from adsb.lol any more, so nothing credits it
+        words = man["description"] + (FLIGHT / "README.md").read_text(encoding="utf-8")
+        for word in ("adsb", "ODbL", "FAA"):
+            self.assertNotIn(word, words)
 
 
 if __name__ == "__main__":

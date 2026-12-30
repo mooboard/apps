@@ -4,7 +4,7 @@
   "name": "Flight Glance",
   "version": "2.1.0",
   "by": "mooboard",
-  "description": "The planes over your board, with each airline's logo and route. Data by adsb.lol (ODbL).",
+  "description": "The planes over your board, with each airline's logo and route.",
   "category": "Tools",
   "runtime": "lua54",
   "minFirmware": "0.5.1",
