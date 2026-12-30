@@ -179,9 +179,11 @@ function scenes.lobby()
     sound.play("move")
   end
   local age = told.at and mono - told.at or 9999
-  if fresh and age < 1700 then
-    say(fresh[1], x + 14 * (1 - ease(age / 250)), 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
-    say("is in", x, 23, 8, WHITE)
+  if fresh and age < 2200 then
+    -- both lines come in together, so they line up all the way
+    local xx = x + 14 * (1 - ease(age / 250))
+    say(fresh[1], xx, 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
+    say("is in", xx, 23, 8, WHITE)
   else
     -- the game's name and the address take turns
     if (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
@@ -514,7 +516,7 @@ function scenes.reveal(t)
       burst(98, 10, 14)
     end
   end)
-  if t < 3400 then
+  if t < 3900 then
     local u = ease((t - 700) / 300)
     canvas(0.22)
     local l = lines(tv.o, 124, 13) or lines(tv.o, 124, 11) or {tv.o}
@@ -527,7 +529,7 @@ function scenes.reveal(t)
     end
   else
     once("who", function() sound.play("point") end)
-    local a = t - 3400
+    local a = t - 3900
     center(n == 0 and "Nobody got it" or n == #tv.pl - 1 and "Everyone got it" or n .. " got it", 64, 12, 9, WHITE)
     local w, i = 0, 0
     for _, p in ipairs(tv.pl) do if p[7] == 1 then w = w + 11 end end
