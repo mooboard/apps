@@ -130,10 +130,22 @@ class RainSoonApp(unittest.TestCase):
     def test_the_bar_lights_each_quarter_with_rain(self):
         """the next hour as four quarters under the words: the one now is dry, the next three have rain"""
         rgb = frame(rain_app(forecast(COMING)))
-        quarters = [sum(1 for x in range(34 + 22 * q, 55 + 22 * q) for y in (22, 23) if blue(host.at(rgb, x, y)))
+        quarters = [sum(1 for x in range(34 + 22 * q, 55 + 22 * q) for y in (21, 22) if blue(host.at(rgb, x, y)))
                     for q in range(4)]
         self.assertEqual(quarters[0], 0, quarters)
         self.assertTrue(all(n >= 30 for n in quarters[1:]), quarters)
+
+    def test_more_rain_stands_taller(self):
+        tall = lambda mm: sum(1 for y in range(14, 23) if blue(host.at(frame(rain_app(forecast([0.0, 0.0, mm] + [0.0] * 5))), 60, y)))
+        self.assertLess(tall(0.2), tall(0.6))
+        self.assertLess(tall(0.6), tall(1.5))
+
+    def test_rain_falling_now_says_when_it_stops(self):
+        words = lambda feed, ms: frame(rain_app(feed), ms=ms)
+        ending, going = forecast([0.2, 0.4, 0.3] + [0.0] * 5), forecast([0.5] * 8)
+        self.assertNotEqual(words(ending, 0), words(ending, 4800))
+        same = lambda ms: [host.at(words(going, ms), x, y) for y in range(4, 13) for x in range(34, 127)]
+        self.assertEqual(same(0), same(4800))
 
     def test_the_drops_fall(self):
         a = rain_app(forecast(COMING))
