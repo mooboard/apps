@@ -534,6 +534,41 @@ class Index3Test(NativeCase):
         tree.write("Ambiance/Plasma/native/mooboard.json", json.dumps(dict(man, settings=[{"key": "speed"}])))
         self.refused(tree, "Ambiance/Plasma/native")
 
+    # ---- the Store's own line ------------------------------------------------------------------------------------------
+
+    def test_a_new_line_is_in_index3_and_no_package_changes(self):
+        tree = self.tree()
+        out = self.built(tree)
+        before = {name: read(os.path.join(out, name)) for name in os.listdir(out)}
+        tree.write("words.json", json.dumps({"snake": "A snake hunts apples.", "prayer": "Aarti words, on time."}))
+        self.built(tree)
+        for name, body in before.items():
+            if name != "index3.json":
+                self.assertEqual(body, read(os.path.join(out, name)), name)
+        was, now = json.loads(before["index3.json"]), self.index(out)
+        self.assertEqual({"snake": "A snake hunts apples.", "prayer": "Aarti words, on time."}, {r["id"]: r.pop("about") for r in now["apps"]})
+        self.assertEqual(was, now)   # "description" too, which boards hold to the package's
+        self.assertEqual(1, len(native.board_check3(out, self.board())))
+
+    def test_a_line_may_wait_with_a_held_look(self):
+        tree = self.tree(man={})
+        tree.app(build.THEMES, "Neon glow", {
+            "format": 4, "id": "neon-glow", "name": "Neon glow", "version": "1.0.0", "by": "mooboard", "description": "A look.",
+            "category": build.THEMES, "runtime": "native1", "arch": "esp32s3", "minFirmware": "0.5.0", "boards": ["s3"]}, {})
+        tree.write("Music Themes/Neon glow/native.json", '{"source": "native-apps/neon-glow", "held": true}')
+        tree.write("words.json", json.dumps({"neon-glow": "Words in neon."}))
+        self.assertNotIn("neon-glow", [r["id"] for r in self.index(self.built(tree))["apps"]])
+
+    def test_the_lines_are_short_and_for_apps_that_are_here(self):
+        for words, why in (({"nope": "A line."}, "nope is no app here"), ({"snake": "x" * 81}, "1 to 80"), ({"snake": ""}, "1 to 80"),
+                           ([], "no app here")):
+            tree = self.tree()
+            tree.write("words.json", json.dumps(words))
+            self.refused(tree, why)
+        tree = self.tree()
+        tree.write("words.json", json.dumps({"snake": snake()["description"]}))
+        self.assertNotIn("about", self.row(self.built(tree)))   # the same line is not said twice
+
     # ---- signed, and checked as a board reads it ---------------------------------------------------------------------
 
     def test_index3_is_signed_by_the_catalog_key(self):
