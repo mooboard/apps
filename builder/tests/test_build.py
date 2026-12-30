@@ -751,8 +751,8 @@ class TheRepo(unittest.TestCase):
                     man.setdefault("uses", "native1" if man.get("format") == 4 else "lua54")
                     if "part" in man:   # a native part of a built-in app is in index2's parts, never its apps
                         continue
-                    if man["uses"] == "face":   # index3's alone
-                        continue
+                    if man["uses"] == "face" or man["uses"] == "native1" and not build.met_by_index2(man["minFirmware"]):
+                        continue   # index3's alone
                     want2.append((man["id"], man["name"], category, man["uses"]))
                     if build.in_legacy_index(man):
                         want.append(want2[-1])
@@ -1128,7 +1128,7 @@ class Lights(unittest.TestCase):
         self.assertEqual(list(man)[-2:], ["settings", "lights"])
         self.assertEqual(list(man["lights"]), ["crash", "grow10"])   # the renderer's own order
         self.assertEqual(list(man["lights"]["grow10"]), ["look", "fade"])
-        self.assertEqual(build.KEYS[-4:], ("controls", "lights", "spots", "slide"))
+        self.assertEqual(build.KEYS[-5:], ("controls", "lights", "spots", "slide", "takes"))
         # older boards refuse the key, so the legacy index never lists it and index2 keeps the floor
         self.assertNotIn("snake", [a["id"] for a in json.loads(read(os.path.join(out, "index.json")))["apps"]])
         row = [a for a in json.loads(read(os.path.join(out, "index2.json")))["apps"] if a["id"] == "snake"][0]
