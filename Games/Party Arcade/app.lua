@@ -53,27 +53,29 @@ local function fit(s, room, sizes)
   for _, z in ipairs(sizes) do if wide(s, z) <= room then return z end end
   return sizes[#sizes]
 end
--- cut to its room, with no dots
+-- cut to its room, with no dots + one pass, as is lines(), so a long one of little words costs no more
 local function trim(s, room, size)
-  local n = utf8.len(s)
-  while n > 1 and wide(s, size) > room do
-    n = n - 1
-    s = s:sub(1, utf8.offset(s, n + 1) - 1)
+  local w, row = 0, WIDTHS[size]
+  for at, c in utf8.codes(s) do
+    w = w + (row[c - 31] or row[34])
+    if w > room * 4 then return s:sub(1, max(at, utf8.offset(s, 2)) - 1) end
   end
   return s
 end
 -- one line, or two as even as they can be + nil when two won't hold it
 local function lines(s, room, size)
-  if wide(s, size) <= room then return {s} end
-  local best, least
-  for i = 2, #s - 1 do
-    if s:sub(i, i) == " " then
-      local a, b = s:sub(1, i - 1), s:sub(i + 1)
-      local w = max(wide(a, size), wide(b, size))
-      if w <= room and (not least or w < least) then best, least = {a, b}, w end
-    end
+  local w, row, cuts = 0, WIDTHS[size], {}
+  for at, c in utf8.codes(s) do
+    if c == 32 and at > 1 and at < #s then cuts[#cuts + 1] = {at, w} end
+    w = w + (row[c - 31] or row[34])
   end
-  return best
+  if w <= room * 4 then return {s} end
+  local best, least
+  for _, cut in ipairs(cuts) do
+    local wide = max(cut[2], w - cut[2] - row[1])
+    if wide <= room * 4 and (not least or wide < least) then best, least = cut[1], wide end
+  end
+  return best and {s:sub(1, best - 1), s:sub(best + 1)}
 end
 
 -- rows of bits, each run one box
@@ -149,7 +151,7 @@ local function list(v, most, one)
   return out
 end
 local function clean(i)
-  local now = int(i.now, 0, FAR)
+  local now = int(i.now, 0, FAR, 0)
   local qr = list(i.qr, 25, function(v) return int(v, 0, 0x1ffffff) end)
   return {now = now, a = int(i.a, 0, FAR, now), e = int(i.e, 0, FAR), p = words(i.p, 12), w = words(i.w, 12), g = int(i.g, 0, FAR, 0), z = int(i.z, 0, 1, 0),
     n = int(i.n, 0, 999, 1), of = int(i.of, 0, 999, 1), qr = #qr == 25 and qr or nil,
@@ -172,21 +174,25 @@ function scenes.lobby()
     screen.rect(0, 0, 31, 32, 0xffffff)
     draw(tv.qr, 25, 3, 3, 0)
   end
-  local n = #tv.pl
-  local fresh = tv.pl[n]
+  local fresh = tv.pl[#tv.pl]
   if fresh and fresh[4] > (prev or 0) then
-    prev, told.at = fresh[4], mono
+    prev, told.who, told.at = fresh[4], fresh, mono
+    -- a big name now and then, and in the line over the code for the ones close behind, so the code is never gone for long
+    told.big = mono - (told.last or -9999) > 5500
+    if told.big then told.last = mono end
     sound.play("move")
   end
   local age = told.at and mono - told.at or 9999
-  if fresh and age < 2200 then
+  fresh = told.who
+  if fresh and age < 2200 and told.big then
     -- both lines come in together, so they line up all the way
     local xx = x + 14 * (1 - ease(age / 250))
     say(fresh[1], xx, 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
     say("is in", xx, 23, 8, WHITE)
   else
     -- the game's name and the address take turns
-    if (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
+    if fresh and age < 2200 then say(trim(fresh[1], 68, 6) .. " is in", x, 7, 6, ink(fresh))
+    elseif (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
     say(tv.w, x, 22, 13, GOLD)
   end
   for i = 1, 8 do
@@ -255,7 +261,7 @@ end
 -- the callbacks every party game has + `tag` is its own word's name, `extra` its own callbacks, with fields(from, to) for
 -- what only its pictures have
 local function party(tag, art, extra)
-  local app = {}
+  local app, room, game = {}, nil, nil
   function app.start() state.paused = false end
   function app.pause() state.paused = true if extra.away then extra.away() end end
   function app.resume() state.paused = false end
@@ -275,7 +281,10 @@ local function party(tag, art, extra)
         end
       end
       tv, heard = new, mono
-      if extra.word then extra.word(fresh) end
+      -- another room, or a new game in this one + not a long alarm, after which all is as it was
+      local reset = room ~= new.w or game ~= new.g
+      room, game = new.w, new.g
+      extra.word(reset)
     elseif input.connected and type(input.buttons) == "table" then
       local b, v = input.buttons, 0
       for i, name in ipairs({"up", "down", "left", "right", "a", "b"}) do if b[name] then v = v | (1 << (i - 1)) end end
@@ -288,7 +297,7 @@ local function party(tag, art, extra)
   end
   function app.frame(ctx)
     local dt = clamp(ctx.monoMs - mono, 0, 100)
-    mono = ctx.monoMs
+    mono = floor(ctx.monoMs)
     state.phase = tv and tv.p or ""
     -- the server says something every few seconds while a game is on
     if tv and mono - heard > 25000 then tv = nil end
@@ -334,6 +343,7 @@ end
 
 local function begin()
   local make = games[tv.k]
+  G = nil
   if not make or #tv.st < 2 then return end
   G = {r = tv.r, k = tv.k, t = 0, late = 0, riders = {}, game = make}
   rng = tv.s or 7
@@ -842,7 +852,13 @@ end, {
     to.st = list(from.st, 4, function(p) return type(p) == "table" and {words(p[1], 12), int(p[2], 0, 7, 0), int(p[3], 0, FAR, 0)} end)
     to.o = list(from.o, 8, function(v) return int(v, 0, FAR) end)
   end,
-  word = function() if tv.p == "lobby" then G = nil end end,
+  -- nothing of the last game's, on the wall or in what the room hears
+  word = function(reset)
+    if tv.p == "lobby" or reset then
+      G = nil
+      state.r, state.done, state.win, state.tally = 0, false, nil, nil
+    end
+  end,
   press = function(seat, v)
     local r = G and G.riders[seat + 1]
     if r and not r.moo then G.game.press(r, v) end
