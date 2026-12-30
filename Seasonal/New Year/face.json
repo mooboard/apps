@@ -1,7 +1,7 @@
 {
   "id": "new-year",
   "name": "New Year",
-  "start": "2027-01-01",
+  "start": "2026-12-31",
   "end": "2027-01-03",
   "clock": {
     "x": 64,
@@ -10,6 +10,5 @@
     "font": "clock",
     "size": 14,
     "color": "#ffffff"
-  },
-  "version": "1.1.0"
+  }
 }

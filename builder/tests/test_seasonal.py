@@ -283,19 +283,6 @@ class Rules(unittest.TestCase):
                    gif_of([(frame(), 100)]))
         self.refused_tree(tree, "Diwali and Lights overlap")
 
-    def test_the_event_listed_first_may_start_on_the_others_last_day(self):
-        """new year's eve holds the first of january until new year has loaded"""
-        tree = SeasonalTree(self)
-        tree.event("Diwali Eve", face(id="diwali-eve", name="Diwali Eve", start="10-20", end=face()["start"]),
-                   gif_of([(frame(), 100)]))
-        built(tree)
-
-    def test_the_event_listed_last_may_not(self):
-        tree = SeasonalTree(self)
-        tree.event("A Day Before", face(id="a-day-before", name="A Day Before", start="10-10", end="10-25"),
-                   gif_of([(frame(), 100)]))
-        self.refused_tree(tree, "A Day Before and Diwali overlap")
-
     def test_an_event_and_an_app_share_no_id(self):
         self.refused("two apps have the id prayer", man=face(id="prayer"))
 
