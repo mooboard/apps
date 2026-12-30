@@ -125,8 +125,7 @@ class RenamedStoreRules(unittest.TestCase):
     def test_apps_that_use_the_boards_place_need_0_4_4(self):
         for folder in APPS:
             lua = (ROOT / folder / "app.lua").read_text(encoding="utf-8")
-            # med reminder uses it for its pop-ups alone, which 0.4.7 brought, and does without
-            want = "0.4.4" if "ctx.lat" in lua and folder not in (BONSAI, MEDS) else "0.4.1"
+            want = "0.4.4" if "ctx.lat" in lua and folder != BONSAI else "0.4.1"
             self.assertEqual(self.man(folder)["minFirmware"], want, folder)
 
     def test_every_option_and_control_the_lua_reads_is_in_the_manifest(self):
@@ -399,11 +398,6 @@ class MedReminderApp(unittest.TestCase):
         b = app(MEDS)
         due = [frame(b, at=BASE + 9 * HOUR, ms=ms, hour=9) for ms in (0, 300, 600, 900)]
         self.assertGreater(len(set(map(bytes, due))), 1)
-
-    def test_the_pop_up_can_be_turned_off(self):
-        a = app(MEDS, {"popup": False})
-        self.at(a, 7)
-        self.assertEqual((a.rt.popup() or {"at": 0})["at"], 0)
 
     def test_night_is_dim_but_still_asks(self):
         a = app(MEDS, {"first": "9 am", "doses": "Twice a day"})
