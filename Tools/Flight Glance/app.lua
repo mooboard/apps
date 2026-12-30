@@ -212,7 +212,7 @@ local function overhead(ctx)
   if not over or t == 0 or t < before then
     local value = ctx.card and type(data.over) == "table" and data.over.value
     local plane = type(value) == "table" and type(value.planes) == "table" and value.planes[1]
-    if ctx.card and type(plane) ~= "table" then over = nil popup.done() return end
+    if ctx.card and type(plane) ~= "table" then over = nil if popup then popup.done() end return end
     local seconds = type(value) == "table" and type(value.card) == "table" and value.card.seconds
     over = card(ctx.card and plane or SAMPLE, false)
     over.pages, over.last = {over.pages[1]}, (type(seconds) == "number" and seconds or 7) * 1000
