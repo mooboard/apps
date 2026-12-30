@@ -14,10 +14,7 @@
   ],
   "controls": [
     {"key": "show", "type": "button", "label": "Show my week"},
-    {"key": "clear", "type": "button", "label": "Clear my counts"},
-    {"key": "minutes", "type": "readout", "label": "Minutes this week"},
-    {"key": "top_song", "type": "readout", "label": "Top song"},
-    {"key": "top_artist", "type": "readout", "label": "Top artist"}
+    {"key": "clear", "type": "button", "label": "Clear my counts"}
   ],
   "sources": [],
   "plays": "count"

@@ -35,7 +35,6 @@ local wasPopup = false
 local askCleared = false
 local waitingSince = nil
 local askedNext = nil
-local freshMinutes = true
 
 -- the board's clock wraps at 49 days
 local function since(now, was)
@@ -144,44 +143,6 @@ local function syncPopup(ctx)
     if popup and popup.live then
       popup.live(wanted, 900, 604800)
     end
-  end
-end
-
--- update readouts when values change
-local function syncReadouts(w, forceEmpty)
-  if forceEmpty then
-    setState("minutes", "None yet")
-    setState("top_song", "None yet")
-    setState("top_artist", "None yet")
-    return
-  end
-  local pw = plays and plays.week
-  if w and w.minutes ~= nil then
-    -- each change is written to flash, so by tens while it stays up
-    local had = tonumber(state.minutes)
-    if freshMinutes or not had or math.abs(w.minutes - had) >= 10 then
-      setState("minutes", tostring(w.minutes))
-    end
-    freshMinutes = false
-  elseif pw and (pw.minutes or 0) > 0 then
-    setState("minutes", tostring(pw.minutes))
-  else
-    setState("minutes", "None yet")
-  end
-
-  local s = w and w.songs and w.songs[1]
-  if s then
-    local line = (s.title or "") .. " by " .. (s.artist or "")
-    setState("top_song", cutUtf8(line, 60))
-  else
-    setState("top_song", "None yet")
-  end
-
-  local a = w and w.artist
-  if a and a.name and a.name ~= "" then
-    setState("top_artist", cutUtf8(tostring(a.name), 60))
-  else
-    setState("top_artist", "None yet")
   end
 end
 
@@ -384,7 +345,6 @@ return {
   end,
   resume = function()
     restarted = true
-    freshMinutes = true
   end,
   settings = function()
     if not settings.count then
@@ -407,7 +367,6 @@ return {
     if wantClear then
       wantClear = false
       clearedAt = ctx.monoMs
-      freshMinutes = true
     end
 
     local w, prefix, words, isWeek = pickWeek(ctx)
@@ -438,7 +397,6 @@ return {
     end
 
     if clearing then
-      syncReadouts(nil, true)
       local cw = screen.measure("Cleared", 11)
       screen.text("Cleared", (128 - cw) // 2, 20, 11, pal.mint)
       return
@@ -456,7 +414,6 @@ return {
     else
       waitingSince = nil
     end
-    syncReadouts(w, false)
 
     local isOn = settings.count and true or false
     if plays and plays.on ~= nil then

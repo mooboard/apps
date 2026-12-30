@@ -9,4 +9,4 @@ Play music, then open the app. The song's cover starts as four big blocks and cl
 - Pause the music to pause the round.
 - Your phone still shows the song, so let someone else guess.
 
-Needs software 0.5.1 or later. What you listen to never leaves your board. A party's names and points go through my server while you play.
+Needs software 0.5.1 or later. A party's names and points go through my server while you play, and the song never does.
