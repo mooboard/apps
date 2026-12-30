@@ -47,6 +47,7 @@ local FACES = {
    "wwwwwwwwwwwww", "#wwwwwwwwwww#", ".wwwwwwwwwww.", ".#wwwwwwwww#.", "..#wwwwwww#..", "....#####...."},
 }
 
+local RAY_X, RAY_Y = {0, 1, 1, 1, 0, -1, -1, -1}, {-1, -1, 0, 1, 1, 1, 0, -1}
 local function sun(cx, cy, level, color, ms)
   -- a ray more on each side for each level + they reach out and back
   screen.rect(cx - 3, cy - 2, 7, 5, color, true)
@@ -54,7 +55,7 @@ local function sun(cx, cy, level, color, ms)
   local out = level >= 3 and (ms // 450) % 2 or 0
   for i = 0, 7 do
     if level >= 2 or i % 2 == 0 then
-      local dx, dy = ({0, 1, 1, 1, 0, -1, -1, -1})[i + 1], ({-1, -1, 0, 1, 1, 1, 0, -1})[i + 1]
+      local dx, dy = RAY_X[i + 1], RAY_Y[i + 1]
       local near = (i % 2 == 0) and 5 or 4
       for n = near, near + (level >= 4 and 1 or 0) + out do
         screen.pixel(cx + dx * n, cy + dy * n, color)
