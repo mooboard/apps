@@ -5,6 +5,7 @@ local BOWL = 110            -- the bowl's left edge
 local FLOOR = 29            -- the row its feet stand on
 local now, mono = 0, 0
 local fed_ask, pet_ask, eat_until, love_until = false, false, nil, nil
+local known, held = false, false   -- whether the clock is set, and a meal that waits for it
 
 local function rgb(hex)
   return tonumber(hex:sub(2, 3), 16) or 255, tonumber(hex:sub(4, 5), 16) or 183, tonumber(hex:sub(6, 7), 16) or 201
@@ -81,23 +82,30 @@ end
 return {
   input = function()
     if input.control == "feed" then
-      state.fed, fed_ask = now, true
+      fed_ask = true
+      if known then state.fed = now else held = true end
     elseif input.control == "pet" then
       pet_ask = true
     end
   end,
   frame = function(ctx)
-    now, mono = ctx.epochSec, ctx.monoMs
-    state.fed = state.fed or now
-    if state.fed > now then state.fed = now end
+    mono = ctx.monoMs
+    -- with no clock there is no telling when it last ate, so nothing saved changes and it doesn't ask
+    known = ctx.timeValid ~= false and (ctx.epochSec or 0) >= 1735689600
+    if known then
+      now = ctx.epochSec
+      if held then state.fed, held = now, false end
+      state.fed = state.fed or now
+    end
     if fed_ask then eat_until, fed_ask = mono + 4000, false end
     if pet_ask then love_until, pet_ask = mono + 3000, false end
     if eat_until and mono >= eat_until then eat_until = nil end
     if love_until and mono >= love_until then love_until = nil end
-    local hungry = now - state.fed
+    local hungry = known and now - state.fed or 0   -- below 0 while the clock is back
     local asleep = settings.sleep ~= false and ctx.night
-    state.mood = asleep and "sleeping" or hungry >= STARVING and "very hungry" or hungry >= HUNGRY and "hungry" or
+    local mood = asleep and "sleeping" or hungry >= STARVING and "very hungry" or hungry >= HUNGRY and "hungry" or
       "happy"
+    if known then state.mood = mood end
     local k = ctx.night and 0.5 or 1
     local color = settings.color or "#FFB7C9"
     screen.rect(2, FLOOR + 1, 124, 1, shade("#1d2a33", k), true)
@@ -132,7 +140,7 @@ return {
         local hy = y - 4 - (t + i * 700) // 250 % 10
         if hy > 1 then heart(x + 2 + i * 9, hy, shade("#ff3b5c", k)) end
       end
-    elseif state.mood ~= "happy" and (state.mood == "hungry" or (mono // 500) % 2 == 0) then
+    elseif mood ~= "happy" and (mood == "hungry" or (mono // 500) % 2 == 0) then
       -- a bubble with a bowl in it
       local bx, by = x + 19, y - 10
       screen.rect(bx, by, 11, 7, shade("#f5f5f5", k), false)

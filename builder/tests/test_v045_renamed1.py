@@ -111,7 +111,7 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", category), folder)
-            version = {BONSAI: "1.0.1", BREW: "1.0.2", AURORA: "1.1.0"}.get(folder, "1.0.0")
+            version = {BONSAI: "1.0.1", BREW: "1.0.3", AURORA: "1.1.0", MEDS: "1.0.1", SPROUT: "1.0.1", PET: "1.0.1"}.get(folder, "1.0.0")
             self.assertEqual((man["version"], man["by"], man["boards"]), (version, "mooboard", ["s3", "p4"]), folder)
 
     def test_ids_are_new_to_the_store(self):
@@ -294,10 +294,10 @@ class KitCheckFrame(unittest.TestCase):
             a.rt.frame(dict(self.CTX))
             a.rt.frame(dict(self.CTX, monoMs=500, elapsedMs=500))
 
-    def test_med_reminder_counts_doses_before_the_clock_is_set(self):
+    def test_med_reminder_waits_for_the_clock(self):
         a = app(MEDS)
-        a.rt.frame(dict(self.CTX, hour=9))
-        self.assertEqual((a.state()["next"], a.state()["today"]), ("now", "0 of 1"))
+        self.assertGreater(host.count_lit(a.rt.frame(dict(self.CTX, hour=9))), 100)
+        self.assertNotIn("today", a.state())
 
 
 # ------------------------------------------------------------------------------------------------------ desk sprout

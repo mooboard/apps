@@ -87,9 +87,17 @@ return {
     end
   end,
   frame = function(ctx)
-    now = ctx.epochSec
     local k = ctx.night and 0.5 or 1
     local brew = BREWS[state.pick or 0]
+    if ctx.timeValid == false or (ctx.epochSec or 0) < 1735689600 then
+      -- with no clock a brew can't be timed, so one asked for starts once it is set
+      local asked = brew and (state.go or state.ends)
+      mug(0, "#8a3c12", 0, k * 0.6)
+      screen.text(asked and "WAITING FOR" or "PICK A BREW", 34, asked and 14 or 20, asked and 8 or 9, hex(161, 181, 189, k))
+      if asked then screen.text("THE CLOCK", 34, 25, 8, hex(161, 181, 189, k)) end
+      return
+    end
+    now = ctx.epochSec
     if state.go and brew then
       state.ends, state.go = now + brew[2], nil
       -- pops up when done

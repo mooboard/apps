@@ -18,6 +18,7 @@ local SIT = {16, 12, 16, 15, 16, 20, 21, 20, 21, 26, 20, 18}
 local UP = {20, 6, 20, 9, 20, 16, 20, 21, 20, 26, 22, 14}
 local now = 0
 local moment = nil
+local known, held = false, {}   -- whether the clock is set, and the presses that wait for it
 
 local function quiet(ctx)
   if settings.quiet == "Night mode" then return ctx.night end
@@ -88,8 +89,7 @@ end
 
 local function half(x0, kind, look, line)
   if kind == "water" then
-    local r = left("water")
-    glass(x0 + 3, 8, look == LOOKS.Rest and 0.4 or math.max(0, math.min(1, r / (mins("water") * 60))), look)
+    glass(x0 + 3, 8, look == LOOKS.Rest and 0.4 or math.max(0, math.min(1, left("water") / (mins("water") * 60))), look)
     screen.text("WATER", x0 + 17, 11, 6, look.label)
   else
     local pose = state.standing and UP or SIT
@@ -174,29 +174,44 @@ local function due()
   end
 end
 
+local function press(input)
+  if input.control == "drank" then
+    state.water_at = now
+    if moment and moment.kind == "water" then moment = nil end
+  elseif input.control == "moved" then
+    state.stand_at = now
+    state.standing = not state.standing
+    if moment and moment.kind == "stand" then moment = nil end
+  elseif input.control == "snooze" then
+    state.snooze = now + SNOOZE
+    moment = nil
+  end
+end
+
 return {
   start = function()
     state.standing = state.standing or false
   end,
   input = function()
-    if input.control == "drank" then
-      state.water_at = now
-      if moment and moment.kind == "water" then moment = nil end
-    elseif input.control == "moved" then
-      state.stand_at = now
-      state.standing = not state.standing
-      if moment and moment.kind == "stand" then moment = nil end
-    elseif input.control == "snooze" then
-      state.snooze = now + SNOOZE
-      moment = nil
-    end
+    if known then press(input) else held[#held + 1] = {control = input.control} end
   end,
   frame = function(ctx)
+    -- with no clock the timers can't run, so nothing saved changes and nothing is asked
+    known = ctx.timeValid ~= false and (ctx.epochSec or 0) >= 1735689600
+    if not known then
+      local both = settings.show ~= "Water" and settings.show ~= "Stand"
+      for _, kind in ipairs({"water", "stand"}) do
+        if shows(kind) then half(both and (kind == "water" and 1 or 65) or 34, kind, LOOKS.Rest, "WAIT") end
+      end
+      return
+    end
     now = ctx.epochSec
     state.water_at = state.water_at or now
     state.stand_at = state.stand_at or now
     if state.water_at > now then state.water_at = now end
     if state.stand_at > now then state.stand_at = now end
+    for i = 1, #held do press(held[i]) end
+    if #held > 0 then held = {} end
     if quiet(ctx) then
       -- fresh timers after quiet
       state.water_at, state.stand_at, state.snooze, moment = now, now, 0, nil
