@@ -80,19 +80,18 @@ return {
       screen.rect(X0 + col * PITCH_X, Y0 + row * PITCH_Y, 1, 2, color, true)
     end
     state.count = tonumber(value.total) or 0
+    local label = settings.total and digits(state.count)
+    local left = label and 126 - (#label * 6 - (#label - 1) // 4 * 3) or 129
     local run = streak(levels)
     if run >= 3 then
-      -- right of the name, clear of the total
-      local x = math.max(48, 6 * #name + 6)
-      if x <= 78 then
+      -- right of the name when it clears the total
+      local x, days = math.max(48, 6 * #name + 6), tostring(run)
+      if x + 7 + 6 * #days <= left - 3 then
         flame(x, 1, ctx.monoMs)
-        screen.text(tostring(run), x + 7, 7, 6, "#ff9d2e")
+        screen.text(days, x + 7, 7, 6, "#ff9d2e")
       end
     end
-    if settings.total then
-      local label = digits(state.count)
-      screen.text(label, 126 - (#label * 6 - (#label - 1) // 4 * 3), 7, 6, "#ffffff")
-    end
+    if label then screen.text(label, left, 7, 6, "#ffffff") end
     if feed.status ~= "ok" and feed.status ~= nil then screen.pixel(126, 2, "#ff9500") end
   end
 }
