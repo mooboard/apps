@@ -1,6 +1,6 @@
 # Box Breathing
 
-A calm square to breathe by. A dot walks one side of the square for each part of the breath, and the square fills as you breathe in and empties as you breathe out. The big number counts down the seconds.
+A calm square to breathe by. It opens as you breathe in and closes as you breathe out, while a dot walks one side of the big square for each part of the breath. The big number and the dots beside it count down the seconds.
 
 Nothing leaves your board.
 

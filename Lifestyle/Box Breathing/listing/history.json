@@ -1,7 +1,4 @@
 [
-  {
-    "version": "1.0",
-    "date": "2026-11-24",
-    "notes": "First release. Box, Relax, and Even patterns, a dot that walks the square, and a count of the seconds left."
-  }
+  {"version": "1.1", "date": "2026-12-30", "notes": "The square opens as you breathe in and closes as you breathe out, and a row of dots counts the seconds."},
+  {"version": "1.0", "date": "2026-11-24", "notes": "First release. Box, Relax, and Even patterns, a dot that walks the square, and a count of the seconds left."}
 ]
