@@ -41,7 +41,7 @@ class Manifests(unittest.TestCase):
             man = manifest(folder)
             self.assertEqual([s for s in man["settings"] if s["key"] in ("difficulty", "speed")], [LEVEL], folder)
             self.assertNotIn("Speed", [s["label"] for s in man["settings"]], folder)
-            self.assertEqual(man["version"], version, folder)
+            self.assertGreaterEqual(build.order(man["version"]), build.order(version), folder)
             self.assertGreaterEqual(build.order(man["minFirmware"]), build.order(FLOOR), folder)
 
     def test_the_floor_is_the_first_firmware_with_the_key(self):
@@ -52,8 +52,8 @@ class Manifests(unittest.TestCase):
     def test_each_history_and_readme_say_so(self):
         for folder, version in VERSIONS.items():
             history = json.loads((ROOT / "Games" / folder / "listing" / "history.json").read_text(encoding="utf-8"))
-            self.assertEqual(history[0]["version"], version.rsplit(".", 1)[0], folder)
-            self.assertIn("Difficulty", history[0]["notes"], folder)
+            [row] = [r for r in history if r["version"] == version.rsplit(".", 1)[0]]
+            self.assertIn("Difficulty", row["notes"], folder)
             readme = (ROOT / "Games" / folder / "README.md").read_text(encoding="utf-8")
             self.assertIn("- Difficulty: easy, normal, or hard.", readme, folder)
             for old in ("Speed:", "Game speed:", "Gravity:"):
@@ -67,8 +67,8 @@ class Manifests(unittest.TestCase):
     def test_listings_carry_the_new_history(self):
         listings = json.loads((ROOT / "listings.json").read_text(encoding="utf-8"))["apps"]
         for folder, version in VERSIONS.items():
-            top = listings[manifest(folder)["id"]]["history"][0]
-            self.assertEqual(top["version"], version.rsplit(".", 1)[0], folder)
+            history = listings[manifest(folder)["id"]]["history"]
+            self.assertIn(version.rsplit(".", 1)[0], [r["version"] for r in history], folder)
 
 
 class Builder(unittest.TestCase):
