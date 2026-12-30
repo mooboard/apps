@@ -200,53 +200,46 @@ local function drawCrown(x, y, col)
   screen.rect(x + 5, y + 1, 2, 1, col, true)
 end
 
--- draw summary minutes and bars
-local function drawSummary(w, words, isWeek, partMs, pal)
-  screen.text(words, 2, 9, 9, pal.mint)
+-- the week's name and its minutes
+local function drawMinutes(w, words, partMs, pal)
+  local ww = screen.measure(words, 9)
+  screen.text(words, (128 - ww) // 2, 10, 9, pal.mint)
 
   local total = w.minutes or 0
-  local mp = easeOut(partMs / 1500)
-  local shown = math.floor(total * mp + 0.5)
+  local shown = math.floor(total * easeOut(partMs / 1500) + 0.5)
+  local label = total == 1 and "minute" or "minutes"
+  -- placed by the last number, so nothing moves
+  local nw = screen.measure(tostring(total), 13)
+  local x = (128 - nw - 4 - screen.measure(label, 9)) // 2
   local mstr = tostring(shown)
-  screen.text(mstr, 2, 27, 13, pal.white)
-  local nw = screen.measure(mstr, 13)
-  local gap = nw > 30 and 2 or 3
-  local mlabel = shown == 1 and "minute" or "minutes"
-  screen.text(mlabel, 2 + nw + gap, 27, 8, pal.gray)
+  screen.text(mstr, x + nw - screen.measure(mstr, 13), 28, 13, pal.white)
+  screen.text(label, x + nw + 4, 28, 9, pal.gray)
+end
 
+-- seven day bars, the whole wall wide
+local function drawDays(w, isWeek, partMs, pal)
   local today = resolveToday(w, isWeek)
   local ds = w.days or {}
-  local bestVal = 0
-  local bestDay = 0
+  local bestVal, bestDay = 0, 0
   for i = 1, today do
     local v = ds[i] or 0
     if v > bestVal then
-      bestVal = v
-      bestDay = i
+      bestVal, bestDay = v, i
     end
   end
-
   for i = 1, 7 do
-    local cx = 76 + (i - 1) * 7
-    local lw = screen.measure(DAYS[i], 6)
-    screen.text(DAYS[i], cx + (4 - lw) // 2, 30, 6, pal.gray)
-
-    local t0 = 150 + (i - 1) * 180
+    local x = 3 + (i - 1) * 18
+    local best = i == bestDay
+    screen.text(DAYS[i], x + (14 - screen.measure(DAYS[i], 6)) // 2, 31, 6, best and pal.amber or pal.gray)
     if i > today then
-      if partMs >= t0 then
-        screen.rect(cx + 1, 21, 2, 2, pal.dot, true)
-      end
+      screen.rect(x + 6, 21, 2, 2, pal.dot, true)
     else
-      local gp = easeOut((partMs - t0) / 350)
+      local gp = easeOut((partMs - (i - 1) * 180) / 400)
       if gp > 0 then
         local v = ds[i] or 0
-        local th = 1
-        if v > 0 and bestVal > 0 then
-          th = math.max(2, math.floor((v / bestVal) * 11 + 0.5))
-        end
+        local th = v > 0 and math.max(2, math.floor(v / bestVal * 22 + 0.5)) or 1
         local h = math.max(1, math.floor(th * gp + 0.5))
-        local col = (i == bestDay and bestVal > 0) and pal.amber or pal.teal
-        screen.rect(cx, 23 - h, 4, h, col, true)
+        screen.rect(x, 23 - h, 14, h, best and pal.amber or pal.teal, true)
       end
     end
   end
@@ -283,10 +276,9 @@ local function drawSongCard(song, rank, prefix, partMs, pal)
 
   local rcol = rank == 1 and pal.amber or pal.mint
   local rstr = tostring(rank)
-  screen.text(rstr, 38, 10, 13, rcol)
+  screen.text(rstr, 38, 9, 9, rcol)
   if rank == 1 then
-    local rw = screen.measure(rstr, 13)
-    drawCrown(38 + rw + 3, 5, pal.amber)
+    drawCrown(38 + screen.measure(rstr, 9) + 3, 3, pal.amber)
   end
 
   local cnt = song.plays or 0
@@ -313,8 +305,8 @@ end
 
 -- draw top artist closing card
 local function drawArtistCard(artist, partMs, pal)
-  local hw = screen.measure("Top artist", 8)
-  screen.text("Top artist", (128 - hw) // 2, 7, 8, pal.gray)
+  local hw = screen.measure("Top artist", 6)
+  screen.text("Top artist", (128 - hw) // 2, 6, 6, pal.gray)
 
   local name = cutUtf8(artist.name or "", 120)
   local room = 122
@@ -333,14 +325,14 @@ local function drawArtistCard(artist, partMs, pal)
     end
   end
 
-  local ny = sz == 9 and 19 or 20
+  local ny = sz == 13 and 22 or 20
   if nw <= room then
     screen.text(name, (128 - nw) // 2, ny, sz, pal.white)
   else
     local nx = scrollX(3, room, nw, partMs)
     screen.text(name, nx, ny, sz, pal.white)
-    screen.rect(0, 10, 3, 14, "#000000", true)
-    screen.rect(125, 10, 3, 14, "#000000", true)
+    screen.rect(0, 9, 3, 15, "#000000", true)
+    screen.rect(125, 9, 3, 15, "#000000", true)
   end
 
   local mins = artist.minutes or 0
@@ -445,8 +437,9 @@ return {
         restarted = true
         return
       end
+    else
+      waitingSince = nil
     end
-    waitingSince = nil
 
     local isOn = settings.count and true or false
     if plays and plays.on ~= nil then
@@ -480,8 +473,8 @@ return {
     local nSongs = math.min(5, #w.songs)
     local hasArtist = w.artist ~= nil and w.artist.name ~= nil and w.artist.name ~= ""
     local otherDur = (nSongs - 1) * 4000
-    local totalMs = 6000 + otherDur + 6000 + (hasArtist and 5000 or 0)
-    local numParts = 1 + nSongs + (hasArtist and 1 or 0)
+    local totalMs = 7500 + otherDur + 6000 + (hasArtist and 5000 or 0)
+    local numParts = 2 + nSongs + (hasArtist and 1 or 0)
 
     local showMs = ctx.monoMs - showStart
     if showMs < 0 then showMs = 0 end
@@ -502,18 +495,21 @@ return {
     end
 
     local partIdx, partMs, partDur
-    if showMs < 6000 then
-      partIdx, partMs, partDur = 1, showMs, 6000
-      drawSummary(w, words, isWeek, partMs, pal)
+    if showMs < 3500 then
+      partIdx, partMs, partDur = 1, showMs, 3500
+      drawMinutes(w, words, partMs, pal)
+    elseif showMs < 7500 then
+      partIdx, partMs, partDur = 2, showMs - 3500, 4000
+      drawDays(w, isWeek, partMs, pal)
     else
-      local st = showMs - 6000
+      local st = showMs - 7500
       if st < otherDur then
         local step = st // 4000
         local rank = nSongs - step
-        partIdx, partMs, partDur = 2 + step, st % 4000, 4000
+        partIdx, partMs, partDur = 3 + step, st % 4000, 4000
         drawSongCard(w.songs[rank], rank, prefix, partMs, pal)
       elseif st < otherDur + 6000 then
-        partIdx, partMs, partDur = 1 + nSongs, st - otherDur, 6000
+        partIdx, partMs, partDur = 2 + nSongs, st - otherDur, 6000
         drawSongCard(w.songs[1], 1, prefix, partMs, pal)
       else
         partIdx, partMs, partDur = numParts, st - otherDur - 6000, 5000
