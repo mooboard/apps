@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "poster",
+  "name": "Poster",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Huge black and red type on soft white, cut off by the edges.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

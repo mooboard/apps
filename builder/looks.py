@@ -223,7 +223,47 @@ def same(dist, live, but):
             raise build.Refused("%s is %s, and the live Store has %s" % (app_id, a["version"], b["version"]))
         said.append("%s: %s, %d B" % (app_id, "%s to %s" % (b["version"], a["version"]) if b else "new, " + a["version"], a["size"]))
     kept = len(new["apps"]) + len(new.get("parts", [])) + len(rows) - len(but)
-    return said + ["%d other rows and packages are the live Store's" % kept]
+    said.append("%d other rows and packages are the live Store's" % kept)
+    if os.path.isfile(os.path.join(live, "index3.json")):
+        said += same3(dist, live, but)
+    return said
+
+
+def same3(dist, live, but):
+    """the same for index3.json, whose live list has every app that a board of today may hold or want: none goes, none asks
+    for a newer board than it did, and a version for newer boards alone is in "newer\""""
+    new, old = (json.loads(build._read(os.path.join(folder, "index3.json"))) for folder in (dist, live))
+    if new["categories"][:len(old["categories"])] != old["categories"]:
+        raise build.Refused("index3.json: its categories are not the live Store's")
+    icons, had = (build._read(os.path.join(folder, "icons3.bin")) for folder in (dist, live))
+
+    def plain(row, blob):
+        return dict({k: v for k, v in row.items() if k not in ("icon", "led", "about")}, **{
+            k: hashlib.sha256(blob[row[k]["offset"]:row[k]["offset"] + row[k]["length"]]).hexdigest() for k in ("icon", "led") if k in row})
+    said, changed, now = [], 0, {r["id"]: r for r in new["apps"] + new.get("parts", [])}
+    for was in old["apps"] + old.get("parts", []):
+        row = now.get(was["id"])
+        if row is None:
+            raise build.Refused("index3.json: %s is gone, and boards have it" % was["id"])
+        if build.firmware_floor(row["minFirmware"] if "minFirmware" in row else "0.0.0") > build.firmware_floor(was.get("minFirmware", "0.0.0")):
+            raise build.Refused("index3.json: %s now needs %s, so a board of today can't take it: put that version in newer/" % (
+                was["id"], row["minFirmware"]))
+        if plain(row, icons) == plain(was, had):
+            continue
+        if was["id"] not in but or build.order(row["version"]) <= build.order(was["version"]):
+            raise build.Refused("index3.json: %s changed, and it is not one of this release's" % was["id"])
+        changed += 1
+    was = {(r["id"], r["version"]): plain(r, had) for r in old.get("newer", [])}
+    for row in new.get("newer", []):
+        if was.get((row["id"], row["version"]), plain(row, icons)) != plain(row, icons):
+            raise build.Refused("index3.json: %s %s changed under the same version" % (row["id"], row["version"]))
+    ids = {r["id"] for r in old["apps"] + old.get("parts", [])}
+    added = sorted(set(now) - ids)
+    if added:
+        said.append("index3.json: new, %s" % ", ".join(added))
+    if new.get("newer"):
+        said.append("index3.json: for newer boards alone, %s" % ", ".join("%s %s" % (r["id"], r["version"]) for r in new["newer"]))
+    return said + ["index3.json: %d other rows are the live Store's" % (len(ids) - changed)]
 
 
 def main(argv=None):
@@ -245,7 +285,8 @@ def main(argv=None):
     b.add_argument("--to", dest="ref", required=True)
     s = sub.add_parser("same")
     s.add_argument("dist")
-    s.add_argument("--live", required=True, help="a folder with the live index.json, index2.json, icons2.bin, and cores.json")
+    s.add_argument("--live", required=True, help="a folder with the live index.json, index2.json, icons2.bin, and "
+                   "cores.json, and with index3.json and icons3.bin to compare those too")
     s.add_argument("--but", nargs="*", default=[])
     args = parser.parse_args(argv)
     try:

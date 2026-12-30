@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "sun-print",
+  "name": "Sun Print",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A blueprint made by the sun, a deeper blue as the hour goes on.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

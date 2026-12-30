@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "card",
+  "name": "Card",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A card with the time, the weather, and the next thing to do.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

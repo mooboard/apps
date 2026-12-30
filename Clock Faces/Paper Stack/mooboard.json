@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "paper-stack",
+  "name": "Paper Stack",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Three sheets of paper cut as the same number and fanned out.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

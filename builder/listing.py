@@ -15,7 +15,7 @@ raw.githubusercontent.com at the listings tag, never from the board (the owner, 
                   versions two numbers, the first the manifest's major.minor, notes 500 characters at most.
 A look (Music Themes, Calendar Themes) has two files instead, look.png and history.json:
   look.png        its frames as the firmware's simulator writes them with --export-themes, one LED a pixel: 128 x 32
-                  each, 8 columns at most, 15 a second, 300 frames and 96 KB at most.
+                  each, 8 columns at most, 15 a second, 300 frames and 128 KB at most.
 Python 3 standard library only.
 """
 import json
@@ -28,7 +28,7 @@ FOLDER = "listing"
 TOP = "listings.json"
 LOOKS = ("Music Themes", "Calendar Themes")
 LOOK = (128, 32)
-LOOK_COLUMNS, LOOK_FRAMES, LOOK_CAP = 8, 300, 96 * 1024   # the phone app's limits and the simulator's own cap
+LOOK_COLUMNS, LOOK_FRAMES, LOOK_CAP = 8, 300, 128 * 1024   # the simulator's own cap (Preview.h kPreviewMost), a phone takes 512 KB
 NO_HOME = ("Ambiance", "Clock", "Clock Faces", "Faces")   # these install to their pickers with no Home tile
 ICON = 32
 LOOP_FRAMES = (2, 8)
@@ -187,7 +187,7 @@ def check_look(names, read, man, category, base, where):
         raise Refused("%s: a look has look.png and history.json alone" % where)
     body = read("look.png")
     if len(body) > LOOK_CAP:
-        raise Refused("%s/look.png is over 96 KB" % where)
+        raise Refused("%s/look.png is over 128 KB" % where)
     width, height = png_size(body, where + "/look.png")
     if width % LOOK[0] or height % LOOK[1] or not width or not height:
         raise Refused("%s/look.png is not frames of 128 x 32" % where)
@@ -198,6 +198,15 @@ def check_look(names, read, man, category, base, where):
         raise Refused("%s/look.png is over 300 frames" % where)
     return {"path": "%s/%s/%s/" % (category, os.path.basename(base), FOLDER), "look": frames,
             "history": check_history(read("history.json"), man["version"], where + "/history.json")}
+
+
+def newest(base, man):
+    """what's new starts at an app's newest version, one in newer/ for later boards too"""
+    path = os.path.join(base, "newer", "mooboard.json")
+    if not os.path.isfile(path):
+        return man["version"]
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)["version"]
 
 
 def check(base, man, icon, category, where):
@@ -262,7 +271,7 @@ def check(base, man, icon, category, where):
         if len(body) > SHOT_CAP or png_size(body, where + "/" + name) != CLIP:
             raise Refused("%s/%s is a 1024 x 256 png of 100 KB at most" % (where, name))
     row["shots"] = len(shots)
-    row["history"] = check_history(read("history.json"), man["version"], where + "/history.json")
+    row["history"] = check_history(read("history.json"), newest(base, man), where + "/history.json")
     return row
 
 

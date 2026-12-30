@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "citrus",
+  "name": "Citrus",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A cut fruit colors in slice by slice through the hour.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

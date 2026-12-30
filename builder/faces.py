@@ -7,6 +7,9 @@ An app folder is a face when its mooboard.json has "uses": "face". It is Clock F
   data/face.bin   the face, and nothing beside it
   face.json       {"source": "clock-faces/<id>", "firmware": "<sha it was built from>", "sha256": "<face.bin's>"}
   listing/, README.md, LICENSE as any app
+  newer/          the same without listing/, a higher version for boards from 0.5.0-alpha.3 on. The face's own files stay as
+                  older boards run them. "spots" (where the board draws its small pictures) and "slide" need such a board, so
+                  a face that older boards already have takes them here. Neither goes in the index row
 index3.json alone lists it, with "theme" "clock", so no board or app that reads index2.json sees one.
 
 What a face may hold is for the firmware's own checker (pw_faces Pack.cpp), and there is no second one here. pack runs it,
@@ -21,7 +24,8 @@ packed at another one. A signed build makes every face again from the firmware r
 isn't, byte for byte, the one here. So a new release head goes in the file, and then every face is packed again.
 
   python3 builder/faces.py pack "Clock Faces/Candle" ... --firmware FIRMWARE_REPO
-      builds data/face.bin and icon.png from the firmware's clock-faces/, checks them there, and writes face.json
+      builds data/face.bin and icon.png from the firmware's clock-faces/, checks them there, and writes face.json, and
+      the spots and slide of a face that has them
   python3 builder/faces.py check dist --firmware FIRMWARE_REPO
       opens and plays every face in a built dist with the firmware's player
 
@@ -47,8 +51,13 @@ FILE = "face.bin"
 RECORD = "face.json"
 WAITING = "waiting.txt"
 PIN = "faces-firmware.txt"
-KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "boards")
+KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "boards", "spots", "slide")
 FILES = ("mooboard.json", "icon.png", "data", RECORD, "listing", "README.md", "LICENSE")
+NEWER = "newer"
+SPOTS_FIRMWARE = "0.5.0-alpha.3"   # the first that reads spots, slide, and index3.json's "newer"
+# pw_apps Manifest.cpp readPackSpots, but for "pick" and "own", which no face here uses yet
+SPOT_KEYS = ("topLeft", "topRight", "bottomLeft", "bottomRight", "top", "bottom", "left", "right")
+SPOTS_MAX, SLIDE_MAX = 4, 32
 # pw_faces Pack.h kMagic, kFormat, kLevel, kHeadBytes, kFileMax, kBodyMax
 MAGIC, FORMAT, LEVEL, HEADER = b"MBFC", 1, 1, 16
 FILE_CAP, BODY_CAP = 256 * 1024, 1024 * 1024
@@ -100,13 +109,56 @@ def unpacked(body, where, build):
     return big
 
 
-def load(root, category, folder, build, floor=None):
-    """a face as build.load_app returns an app"""
+def check_spots(man, where, build):
+    """a face's spots and slide as the board reads them"""
+    spots, slide = man.get("spots"), man.get("slide", 0)
+    if type(slide) is not int or not 0 <= slide <= SLIDE_MAX:
+        raise build.Refused("%s: slide is 0 to %d columns" % (where, SLIDE_MAX))
+    if not isinstance(spots, list) or not 1 <= len(spots) <= SPOTS_MAX:
+        raise build.Refused("%s: spots is a list of 1 to %d" % (where, SPOTS_MAX))
+    for spot in spots:
+        if not isinstance(spot, dict) or list(spot) not in (["key", "box"], ["key", "box", "dark"]) or spot["key"] not in SPOT_KEYS \
+                or type(spot.get("dark", True)) is not bool:
+            raise build.Refused("%s: a spot is a key, a box, and dark" % where)
+        box = spot["box"]
+        if not isinstance(box, list) or len(box) != 4 or any(type(n) is not int for n in box):
+            raise build.Refused("%s: a spot's box is x, y, w, h" % where)
+        x, y, w, h = box
+        if x < 0 or y < 0 or not 8 <= w or not 7 <= h <= 20 or x + w > 128 or y + h > 32:
+            raise build.Refused("%s: a spot's box is on the panel, 8 wide and 7 to 20 tall" % where)
+    if len({spot["key"] for spot in spots}) != len(spots):
+        raise build.Refused("%s: a spot is there twice" % where)
+    if build.firmware_floor(man["minFirmware"]) < build.firmware_floor(SPOTS_FIRMWARE):
+        raise build.Refused("%s: spots need minFirmware %s or later" % (where, SPOTS_FIRMWARE))
+
+
+def load_newer(root, category, folder, own, build, floor=None):
+    """(manifest, icon, package, file name) of a face's version for newer boards, or None"""
+    if not os.path.isdir(os.path.join(root, category, folder, NEWER)):
+        return None
+    where = "%s/%s/%s" % (category, folder, NEWER)
+    man, icon, package, boards, _, _ = load(root, category, folder, build, floor, NEWER)
+    for key in ("id", "by", "category"):
+        if man[key] != own[key]:
+            raise build.Refused("%s: %s must be the face's own" % (where, key))
+    if boards != own.get("boards", list(build.BOARDS)):
+        raise build.Refused("%s: boards must be the face's own" % where)
+    if build.order(man["version"]) <= build.order(own["version"]):
+        raise build.Refused("%s: version must be above %s, the one older boards run" % (where, own["version"]))
+    if build.firmware_floor(man["minFirmware"]) < build.firmware_floor(SPOTS_FIRMWARE):
+        raise build.Refused("%s: minFirmware must be %s or later, or older boards run it too" % (where, SPOTS_FIRMWARE))
+    return man, icon, package, "%s-%s.mooboard" % (man["id"], man["version"])
+
+
+def load(root, category, folder, build, floor=None, inner=None):
+    """a face as build.load_app returns an app + `inner` for its version in that folder"""
     where, base = "%s/%s" % (category, folder), os.path.join(root, category, folder)
+    if inner:
+        where, base = "%s/%s" % (where, inner), os.path.join(base, inner)
     if category != CATEGORY:
         raise build.Refused("%s: a face is a %s app" % (where, CATEGORY))
     for name in build._visible(os.listdir(base)):
-        if name not in FILES:
+        if name not in (tuple(n for n in FILES if n != "listing") if inner else FILES + (NEWER,)):
             raise build.Refused("%s/%s is not part of a clock face (%s)" % (where, name, ", ".join(FILES)))
     for name in ("mooboard.json", "icon.png", RECORD):
         if not os.path.isfile(os.path.join(base, name)):
@@ -115,9 +167,13 @@ def load(root, category, folder, build, floor=None):
     for key in man:
         if key not in KEYS:
             raise build.Refused("%s/mooboard.json: a face takes no %s" % (where, key))
-    if build.order(man.get("minFirmware", "0.0.0")) < build.order(MIN_FIRMWARE):
+    if build.firmware_floor(man.get("minFirmware", "0.0.0")) < build.firmware_floor(MIN_FIRMWARE):
         raise build.Refused("%s: a face needs minFirmware %s or later" % (where, MIN_FIRMWARE))
-    man["minFirmware"] = build.raised(man["minFirmware"], floor)
+    if "spots" in man or "slide" in man:
+        check_spots(man, where + "/mooboard.json", build)
+    least = build.raised(man["minFirmware"], floor)
+    if build.firmware_floor(least) >= build.firmware_floor(man["minFirmware"]):   # a bare 0.5.0 would let its alphas in
+        man["minFirmware"] = least
     icon = build._read(os.path.join(base, "icon.png"))
     build.check_icon(icon, where + "/icon.png")
     data = os.path.join(base, "data")
@@ -192,14 +248,27 @@ def verify(root, firmware, build):
         made = kit(firmware)
     except ImportError as missing:
         raise build.Refused("a signed build makes the clock faces again and needs numpy and pillow (%s)" % missing)
+    folders += [folder + "/" + NEWER for folder in folders if os.path.isdir(os.path.join(top, folder, NEWER))]
     for folder in folders:
         base = os.path.join(root, CATEGORY, folder)
-        app_id = json.loads(build._read(os.path.join(base, "mooboard.json")))["id"]
+        man = json.loads(build._read(os.path.join(base, "mooboard.json")))
+        app_id = man["id"]
+        if app_id in made.names() and not os.path.isdir(os.path.join(base, NEWER)):
+            check_fields(man, made, "%s/%s" % (CATEGORY, folder), build)
         body = made.face(app_id).bytes() if app_id in made.names() else None
         for name, want in (("data/" + FILE, body), ("icon.png", body and made.icon(app_id, body))):
             if want != build._read(os.path.join(base, name)):
                 raise build.Refused("%s/%s/%s is not the one the pinned firmware makes: pack it again" % (CATEGORY, folder, name))
     return len(folders)
+
+
+def check_fields(man, made, where, build):
+    """a face's version and spots are the firmware's"""
+    own = made.spec(man["id"])
+    for key, none in (("version", None), ("spots", None), ("slide", 0)):
+        if own.get(key, none) != man.get(key, none):
+            raise build.Refused("%s: %s is %s in the pinned firmware, not %s" % (
+                where, key, json.dumps(own.get(key, none)), json.dumps(man.get(key, none))))
 
 
 def pack(app, firmware, build, root):
@@ -210,14 +279,26 @@ def pack(app, firmware, build, root):
     faces = kit(firmware)
     if man["id"] not in faces.names():
         raise build.Refused("%s is not a finished face in the firmware repo" % man["id"])
-    own = faces.spec(man["id"])
-    for key in ("name", "version"):
-        if own[key] != man[key]:
-            raise build.Refused("%s: %s is %s there, not %s" % (app, key, own[key], man[key]))
+    own, older = faces.spec(man["id"]), os.path.isdir(os.path.join(base, NEWER))
+    if own["name"] != man["name"]:
+        raise build.Refused("%s: name is %s there, not %s" % (app, own["name"], man["name"]))
+    if not older:
+        moved = man
+        if "spots" in man and "spots" in own:   # where they are is the firmware's to say
+            moved = dict(man, spots=[{k: s[k] for k in ("key", "box", "dark") if k in s} for s in own["spots"]])
+            moved.pop("slide", None)
+            moved.update({"slide": own["slide"]} if own.get("slide") else {})
+            check_spots(moved, app, build)
+        check_fields(moved, faces, app, build)
     face = faces.face(man["id"])
     body = face.bytes()
     unpacked(body, app, build)
+    if older and body != build._read(os.path.join(base, "data", FILE)):
+        raise build.Refused("%s: the firmware makes only its newer version now, and boards already have this one" % app)
     worst, _at, usual = faces.walk(body)   # every hard minute change by day and night + it stops at one too slow to draw
+    if not older and moved != man:
+        with open(os.path.join(base, "mooboard.json"), "w", encoding="utf-8") as f:
+            f.write(json.dumps(moved, ensure_ascii=False, indent=2) + "\n")
     os.makedirs(os.path.join(base, "data"), exist_ok=True)
     for name, content in (("data/" + FILE, body), ("icon.png", faces.icon(man["id"], body)), (RECORD, (json.dumps(
             {"source": source, "firmware": pin, "sha256": hashlib.sha256(body).hexdigest()},
@@ -231,7 +312,8 @@ def check(dist, firmware):
     """the faces of a built dist that the firmware's player opened and drew"""
     faces, passed = kit(firmware), []
     with open(os.path.join(dist, "index3.json"), encoding="utf-8") as f:
-        rows = [r for r in json.load(f)["apps"] if r["uses"] == USES]
+        index = json.load(f)
+    rows = [r for r in index["apps"] + index.get("newer", []) if r["uses"] == USES]
     for row in rows:
         with zipfile.ZipFile(os.path.join(dist, row["file"])) as z:
             play_once(faces, z.read("data/" + FILE))

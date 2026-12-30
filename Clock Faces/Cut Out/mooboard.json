@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "cut-out",
+  "name": "Cut Out",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Numbers cut from a cream sheet, with striped paper under them.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}

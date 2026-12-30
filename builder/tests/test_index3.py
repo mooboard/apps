@@ -300,6 +300,25 @@ class Index3Test(NativeCase):
         self.assertEqual(1, len(native.board_check3(out, self.board())))
         self.assertEqual(["neon-glow"], [t["id"] for t in self.index(look("0.5.0"), 2)["themes"]])
 
+    def test_the_three_whose_old_settings_come_back_need_a_board_that_does_not(self):
+        plasma = plain(id="plasma", name="Plasma", category="Ambiance", uses="plasma")
+        sheet = {k: json.loads(read(os.path.join(REPO, "Ambiance", "Plasma", "native", "mooboard.json"))).get(k)
+                 for k in ("settings", "controls", "input")}
+
+        def tree(version, least):
+            tree = Tree(self)
+            tree.app("Ambiance", "Plasma", plasma, {})
+            man = dict({k: v for k, v in plasma.items() if k not in ("uses", "format", "boards", "minFirmware", "version")},
+                       format=4, version=version, runtime="native1", arch="esp32s3", minFirmware=least, boards=["s3"],
+                       **{k: v for k, v in sheet.items() if v is not None})
+            tree.write("Ambiance/Plasma/native/mooboard.json", json.dumps(man))
+            tree.write("Ambiance/Plasma/native/app.mbnp", code(self.key, app_id="plasma", version=version, minor=4))
+            return tree
+        self.built(tree("2.0.0", "0.5.0"))
+        self.refused(tree("2.0.1", "0.5.0"), "an update of plasma needs minFirmware 0.5.0-alpha.3")
+        self.refused(tree("2.0.1", "0.5.0-alpha.2"), "an update of plasma needs minFirmware 0.5.0-alpha.3")
+        self.built(tree("2.0.1", "0.5.0-alpha.3"))
+
     # ---- a part's newer version ------------------------------------------------------------------------------------
 
     def part(self, blob=None, record=None, **changes):

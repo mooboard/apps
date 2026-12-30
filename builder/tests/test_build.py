@@ -1128,7 +1128,7 @@ class Lights(unittest.TestCase):
         self.assertEqual(list(man)[-2:], ["settings", "lights"])
         self.assertEqual(list(man["lights"]), ["crash", "grow10"])   # the renderer's own order
         self.assertEqual(list(man["lights"]["grow10"]), ["look", "fade"])
-        self.assertEqual(build.KEYS[-2:], ("controls", "lights"))
+        self.assertEqual(build.KEYS[-4:], ("controls", "lights", "spots", "slide"))
         # older boards refuse the key, so the legacy index never lists it and index2 keeps the floor
         self.assertNotIn("snake", [a["id"] for a in json.loads(read(os.path.join(out, "index.json")))["apps"]])
         row = [a for a in json.loads(read(os.path.join(out, "index2.json")))["apps"] if a["id"] == "snake"][0]

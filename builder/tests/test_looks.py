@@ -156,7 +156,7 @@ class LooksToolTest(NativeCase):
                 self.pack(*folders)
                 out = self.dist("-".join(ids))
                 said = looks.same(out, live, ids)
-                self.assertEqual("%d other rows and packages are the live Store's" % (3 - len(ids)), said[-1])
+                self.assertEqual("%d other rows and packages are the live Store's" % (3 - len(ids)), said[-2])
                 for other in {"glow", "wave"} - set(ids):
                     self.refused("%s is 1.0.0, and the live Store has 1.0.0" % other, looks.same, out, live, ids + [other])
                 for app_id in ids:   # one that changed is never passed over
@@ -236,6 +236,34 @@ class LooksToolTest(NativeCase):
         three = json.loads(read(os.path.join(out, "index3.json")))
         self.assertEqual(["calendar"], [r["theme"] for r in three["apps"] if r["id"] == "spring"])
         self.assertNotIn(b"spring", read(os.path.join(out, "index2.json")))
+
+    def test_same_keeps_every_app_a_board_of_today_can_take(self):
+        live, new = self.dist("live"), self.dist("new")
+        said = looks.same(new, live, [])
+        self.assertRegex(said[-1], r"^index3.json: \d+ other rows are the live Store's$")
+        path, whole = os.path.join(new, "index3.json"), read(os.path.join(new, "index3.json"))
+
+        def told(change):
+            index = json.loads(whole)
+            change(index, {r["id"]: r for r in index["apps"]})
+            with open(path, "w") as f:
+                json.dump(index, f)
+        told(lambda i, rows: rows["glow"].update(version="1.1.0", minFirmware="0.5.0-alpha.3"))
+        self.refused("glow now needs 0.5.0-alpha.3, so a board of today can't take it", looks.same, new, live, [])
+        told(lambda i, rows: i["apps"].remove(rows["glow"]))
+        self.refused("glow is gone", looks.same, new, live, [])
+        told(lambda i, rows: rows["glow"].update(size=1))
+        self.refused("index3.json: glow changed", looks.same, new, live, [])
+        told(lambda i, rows: i.update(newer=[dict(rows["glow"], version="1.1.0", minFirmware="0.5.0-alpha.3")]))
+        self.assertIn("index3.json: for newer boards alone, glow 1.1.0", looks.same(new, live, []))
+        for folder, size in ((live, 1), (new, 2)):   # a version for newer boards that is out keeps its bytes
+            index = json.loads(read(os.path.join(folder, "index3.json")))
+            index["newer"] = [dict(index["apps"][0], version="9.0.0", size=size)]
+            with open(os.path.join(folder, "index3.json"), "w") as f:
+                json.dump(index, f)
+        self.refused("9.0.0 changed under the same version", looks.same, new, live, [])
+        told(lambda i, rows: i["categories"].pop())
+        self.refused("its categories", looks.same, new, live, [])
 
     def test_a_commit_the_firmware_does_not_have_is_refused(self):
         self.prep("glow", self.release(glow=("Neon glow", "1.0.1")))

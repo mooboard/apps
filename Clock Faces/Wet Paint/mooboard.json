@@ -1,0 +1,11 @@
+{
+  "format": 2,
+  "id": "wet-paint",
+  "name": "Wet Paint",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Two fat brush strokes with the time left bare in them.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.0"
+}
