@@ -106,7 +106,7 @@ def main(argv=None):
         new = args.cmd == "new"
         if new and args.all:
             raise build.Refused("name each new app, as not every package there goes in the Store")
-        there, here, failed = packages(args.firmware_git, sha, new), apps(looks.ROOT), []
+        there, here, failed = packages(args.firmware_git, sha, new), {} if new else apps(looks.ROOT), []
         for app_id in sorted(there) if args.all else args.ids:
             if app_id not in there:
                 raise build.Refused("%s has no %s package %s" % (sha[:9], args.cmd if new else "moved", app_id))
