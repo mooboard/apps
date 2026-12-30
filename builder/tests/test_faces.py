@@ -128,6 +128,10 @@ class FacesTest(unittest.TestCase):
                              (dict(settings=[{"key": "a", "type": "toggle", "label": "A", "default": True}]), "one to four choices"),
                              (dict(settings=[dict(self.PAPER, key="k%d" % n) for n in range(5)]), "one to four choices"),
                              (dict(settings=[dict(self.PAPER, default="Plaid")]), "hold the default"),
+                             (dict(settings=[dict(self.PAPER, default="1", options=list("123456789"))]), "2 to 8 words"),   # as the board refuses
+                             (dict(settings=[dict(self.PAPER, options=["Cream", ""])]), "1 to 16 characters"),
+                             (dict(settings=[dict(self.PAPER, options=["Cream", "x" * 17])]), "1 to 16 characters"),
+                             (dict(settings=[dict(self.PAPER, key="k" * 17)]), "16 at most"),
                              (dict(settings=[self.PAPER, self.PAPER]), "twice")):
             self.refused(self.tree(body, **dict(good, **changes)), why)
         self.refused(self.tree(**good), "is level 3, and this one is 1")
