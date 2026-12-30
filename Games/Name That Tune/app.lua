@@ -40,7 +40,7 @@ local hiding = false
 
 -- a room of phones: the server's newest word, made safe
 local room, roomAt, off = nil, 0, 0
-local seen, seenAt, wonAt = 0, nil, nil
+local seen, seenAt, wonAt, joined = 0, nil, nil, nil
 local PEOPLE = {"#2ee6b0", "#ffb000", "#ff5c8a", "#4c8dff", "#b06bff", "#ff7a2e", "#7ee03a", "#e8f0ff"}
 local CROWN = {{0, 0, 1}, {4, 0, 1}, {8, 0, 1}, {0, 1, 2}, {3, 1, 3}, {7, 1, 2}, {0, 2, 9}, {0, 3, 9}, {0, 4, 9}}
 
@@ -76,13 +76,22 @@ local function whole(v, least, most, other)
   return math.floor(math.max(least, math.min(most, v)))
 end
 
+local function sizeFor(s, width)
+  for _, z in ipairs({13, 11, 9, 8}) do if screen.measure(s, z) <= width then return z end end
+  return 6
+end
+local function trim(s, width)
+  while screen.measure(s, 6) > width and utf8.len(s) > 1 do s = s:sub(1, utf8.offset(s, -1) - 1) end
+  return s
+end
+
 -- 8 players at most, and words that fit
 local function people(list)
   local out = {}
   for k = 1, 8 do
     local p = type(list) == "table" and list[k]
     if type(p) == "table" and type(p[1]) == "string" and utf8.len(p[1]) then
-      out[#out + 1] = {name = cutUtf8(p[1], 24), ink = PEOPLE[whole(p[2], 0, 7, 0) + 1], score = whole(p[3], 0, 999999, 0), id = whole(p[4], 0, 999999, k)}
+      out[#out + 1] = {name = trim(cutUtf8(p[1], 24), 89), ink = PEOPLE[whole(p[2], 0, 7, 0) + 1], score = whole(p[3], 0, 999999, 0), id = whole(p[4], 0, 999999, k)}
     end
   end
   return out
@@ -102,7 +111,12 @@ local function heardRoom(m)
     for k = 1, 25 do qr[k] = whole(m.qr[k], 0, 0x1ffffff, 0) end
   end
   local game = whole(m.g, 0, 9999, 0)
-  if fresh or game ~= room.game or m.p == "lobby" then songId = nil end   -- its first round starts now
+  -- a game's first round starts now, and past any the room knows + a quiet spell starts nothing
+  local key = code .. "/" .. game
+  if key ~= joined or m.p == "lobby" then
+    joined, songId = key, nil
+    rounds = math.max(rounds, whole(m.r, 0, 1000000, 0))
+  end
   if fresh then seen = 0 end
   if room and room.phase ~= m.p then wonAt = nil end
   room = {now = now, code = cutUtf8(code, 8), phase = m.p, game = game, qr = #qr == 25 and qr or nil, list = people(m.pl), paused = m.z == 1,
@@ -118,11 +132,6 @@ end
 local function centered(s, x, y, size, color)
   screen.text(s, x - screen.measure(s, size) // 2, y, size, color)
 end
-local function sizeFor(s, width)
-  for _, z in ipairs({13, 11, 9, 8}) do if screen.measure(s, z) <= width then return z end end
-  return 6
-end
-
 -- the code to scan, the letters to type, and who is in
 local function drawLobby(ctx, pal)
   local x = 38
@@ -171,7 +180,7 @@ local function drawWinner(ctx, pal)
     if sound and sound.play then sound.play("win") end
   end
   if b and b.score == a.score then
-    local both = cutUtf8(a.name, 12) .. " + " .. cutUtf8(b.name, 12)
+    local both = trim(a.name, 57) .. " + " .. trim(b.name, 57)
     centered("It's a tie", 64, 11, 9, pal.white)
     return centered(both, 64, 26, sizeFor(both, 126), a.ink)
   end
@@ -405,11 +414,18 @@ local function drawAnswered(ctx, song, pal)
   end
 end
 
+-- the last game's round is nothing to the next
+local function noRound()
+  setState("r", 0)
+  setState("done", false)
+end
+
 return {
   start = function()
     state.paused = false
     setState("answer", "Hidden")
     setState("round", "0")
+    noRound()
   end,
   input = function()
     if input.t == "nt" then
@@ -444,7 +460,7 @@ return {
     end
 
     -- the room says something every few seconds
-    if room and (room.phase == "over" or not ctx.open or ((ctx.monoMs - roomAt) & 0xffffffff) > 25000) then room = nil end
+    if room and (room.phase == "over" or ((ctx.monoMs - roomAt) & 0xffffffff) > 25000) then room = nil end
 
     if not ctx.open then
       frameMono = nil
@@ -472,6 +488,7 @@ return {
 
     if room and room.phase ~= "play" and room.phase ~= "buzz" then
       setState("answer", "Hidden")
+      noRound()
       if room.phase == "final" then drawWinner(ctx, pal) else drawLobby(ctx, pal) end
       return
     end
@@ -482,6 +499,7 @@ return {
       answered = false
       wantReveal = false
       setState("answer", "Hidden")
+      noRound()
       drawNoSong(ctx, pal)
       return
     end
