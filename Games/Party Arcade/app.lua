@@ -179,9 +179,11 @@ function scenes.lobby()
     sound.play("move")
   end
   local age = told.at and mono - told.at or 9999
-  if fresh and age < 1700 then
-    say(fresh[1], x + 14 * (1 - ease(age / 250)), 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
-    say("is in", x, 23, 8, WHITE)
+  if fresh and age < 2200 then
+    -- both lines come in together, so they line up all the way
+    local xx = x + 14 * (1 - ease(age / 250))
+    say(fresh[1], xx, 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
+    say("is in", xx, 23, 8, WHITE)
   else
     -- the game's name and the address take turns
     if (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
@@ -305,7 +307,7 @@ BLURB = "Party Arcade"
 
 -- ---- the rounds, played here on the board, so a press has one way to go + the server says who plays and hears who won ----
 
-local COUNT, TITLE = 3900, 900           -- the name of the game, then 3, 2, 1
+local COUNT, TITLE = 4600, 1600          -- the name of the game, then 3, 2, 1
 local NAMES = {snake = "Snake", cycles = "Light Cycles", pong = "Pong"}
 -- up, right, down, left
 local DX, DY = {0, 1, 0, -1}, {-1, 0, 1, 0}
