@@ -14,6 +14,7 @@ local LEAVES = {
   {{1, 3, 2}, {2, 4, 1}, {4, 2, 0}},   -- down
 }
 local now, splash, pour = 0, false, nil
+local known, held = false, false   -- whether the clock is set, and a watering that waits for it
 local SX, SOIL = 16, 21   -- the stem's column and the soil's row
 local WORDS = 42          -- the words' left edge
 
@@ -134,20 +135,34 @@ end
 return {
   input = function()
     if input.control == "watered" then
-      state.watered, splash = now, true
+      splash = true
+      if known then state.watered = now else held = true end
     end
   end,
   frame = function(ctx)
-    now = ctx.epochSec
-    state.born = state.born or now
-    state.watered = state.watered or now
-    if state.watered > now then state.watered = now end
     if splash then pour, splash = ctx.monoMs + 3500, false end
     if pour and ctx.monoMs >= pour then pour = nil end
+    -- with no clock the days can't be counted, so nothing saved changes
+    known = ctx.timeValid ~= false and (ctx.epochSec or 0) >= 1735689600
+    if not known then
+      local k = ctx.night and 0.5 or 1
+      plant(1, false, "happy", ctx, k)
+      pot("happy", k, ctx.monoMs % 4100 < 160)
+      if pour then watering(ctx.monoMs, k) end
+      screen.text("WAITING FOR", pour and 54 or WORDS, 14, 8, dim("#a1b5bd", k))
+      screen.text("THE CLOCK", pour and 54 or WORDS, 25, 8, dim("#a1b5bd", k))
+      return
+    end
+    now = ctx.epochSec
+    if held then state.watered, held = now, false end
+    state.born = state.born or now
+    state.watered = state.watered or now
+    -- a clock that went back counts from now and keeps what was saved
+    local watered = math.min(state.watered, now)
     local days = EVERY[settings.every] or 7
     local every = days * DAY
-    local left = state.watered + every - now
-    local f = (now - state.watered) / every
+    local left = watered + every - now
+    local f = (now - watered) / every
     state.mood = f < 0.8 and "happy" or f < 1 and "thirsty" or "wilting"
     if left <= 0 then
       state.next = "now"
@@ -157,7 +172,7 @@ return {
       local d = math.ceil(left / DAY)
       state.next = "in " .. d .. (d == 1 and " day" or " days")
     end
-    local weeks = (now - state.born) // (7 * DAY)
+    local weeks = math.max(0, now - state.born) // (7 * DAY)
     local k = ctx.night and 0.5 or 1
     local mood = pour and "happy" or state.mood
     plant(math.min(4, 1 + weeks), weeks >= 5, mood, ctx, k)
