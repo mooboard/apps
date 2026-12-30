@@ -935,7 +935,7 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
     own = {r["id"]: r for r in three["apps"]}
     for row in three.get("newer", []):   # beside a row 0.5.0-alpha.2 takes, and never one it takes itself
         was = own.get(row["id"])
-        if was is None or was["category"] != row["category"] or was["uses"] != row["uses"] or row["uses"] != faces.USES \
+        if was is None or was["category"] != row["category"] or was["uses"] != row["uses"] or row["uses"] not in (faces.USES, "lua54") \
                 or build.order(row["version"]) <= build.order(was["version"]) \
                 or build.firmware_floor(row["minFirmware"]) < build.firmware_floor(faces.SPOTS_FIRMWARE):
             raise Refused("%s %s is not a newer version of an app in the list" % (row["id"], row["version"]))

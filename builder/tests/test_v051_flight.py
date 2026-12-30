@@ -200,16 +200,28 @@ class OverTheClock(unittest.TestCase):
 
 
 class Manifest(unittest.TestCase):
+    def manifest(self, folder=FLIGHT):
+        return json.loads((folder / "mooboard.json").read_text(encoding="utf-8"))
+
+    def test_a_0_5_0_board_gets_it_without_the_card(self):
+        old, new = self.manifest(), self.manifest(FLIGHT / "newer")
+        self.assertEqual([(m["id"], m["name"], m["version"], m["minFirmware"]) for m in (old, new)],
+                         [("flight-glance-2", "Flight Glance", "2.0.0", "0.5.0"), ("flight-glance-2", "Flight Glance", "2.1.0", "0.5.1")])
+        self.assertEqual(old["sources"], new["sources"][:1])
+        self.assertEqual(old["settings"], new["settings"][:2])   # kept through the update
+        self.assertNotIn("card", json.dumps(old))
+        for name in ("app.lua", "icon.png"):   # one program, so a fix goes in both
+            self.assertEqual((FLIGHT / name).read_bytes(), (FLIGHT / "newer" / name).read_bytes(), name)
+
     def test_it_asks_mooboard_and_nobody_else(self):
-        man = json.loads((FLIGHT / "mooboard.json").read_text(encoding="utf-8"))
+        man = self.manifest(FLIGHT / "newer")
         self.assertEqual([s["url"].split("?")[0] for s in man["sources"]],
                          ["https://api.mooboard.co/flights/near", "https://api.mooboard.co/flights/over"])
         # its card over the clock is off until someone turns it on
         self.assertEqual(man["sources"][1]["card"], {"on": "overhead", "every": "every"})
         self.assertIs(next(s for s in man["settings"] if s["key"] == "overhead")["default"], False)
-        self.assertEqual(man["minFirmware"], "0.5.1")
         # nothing here comes from adsb.lol any more, so nothing credits it
-        words = man["description"] + (FLIGHT / "README.md").read_text(encoding="utf-8")
+        words = self.manifest()["description"] + man["description"] + (FLIGHT / "README.md").read_text(encoding="utf-8")
         for word in ("adsb", "ODbL", "FAA"):
             self.assertNotIn(word, words)
 
