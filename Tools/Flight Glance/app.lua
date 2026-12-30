@@ -166,7 +166,8 @@ local function draw(c, t, count, at, gone)
   end
   local n = #c.pages
   local page, into = c.turn % n + 1, t % PAGE
-  local p = math.min(smooth(into / FADE), n > 1 and smooth((PAGE - into) / FADE) or 1)
+  -- one line alone comes in once and stays
+  local p = math.min((n > 1 or c.turn == 0) and smooth(into / FADE) or 1, n > 1 and smooth((PAGE - into) / FADE) or 1)
   mid(c.pages[page], cx, 25, shade(DIM, p * k))
   -- how many are up
   if count > 1 then for i = 1, count do rect(127 - (count - i) * 3 - 1, 31, 2, 1, i == at and WHITE or 0x3e464e) end end
