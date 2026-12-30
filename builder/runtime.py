@@ -163,8 +163,8 @@ def check(man):
             refuse('{' in sample or '}' in sample, 'Invalid source header placeholder')
         if 'card' in source:
             card = source['card']
-            kinds = {s['key']: s.get('type') for s in settings}
-            refuse(not isinstance(card, dict) or set(card) - {'on', 'every'} or 'headers' in source or ('near' in source) or (kinds.get(card.get('on')) != 'toggle') or ('every' in card and kinds.get(card['every']) != 'choice') or (sum(('card' in s for s in sources)) > 1), 'An app has one card, with a toggle for on and a choice of minutes for every')
+            kinds = {s['key']: s.get('type') if s.get('type') != 'toggle' or s.get('default') is False else 'on' for s in settings}
+            refuse(not isinstance(card, dict) or set(card) - {'on', 'every'} or 'headers' in source or ('near' in source) or (not url.startswith('https://api.mooboard.co/')) or (kinds.get(card.get('on')) != 'toggle') or ('every' in card and kinds.get(card['every']) != 'choice') or (sum(('card' in s for s in sources)) > 1), "An app has one card, from mooboard's server, with a toggle that starts off and a choice of minutes")
         if 'near' in source:
             near = source['near']
             parts = near.split(',') if isinstance(near, str) and len(near) <= 40 and re.fullmatch('[-0-9.,]+', near) else []

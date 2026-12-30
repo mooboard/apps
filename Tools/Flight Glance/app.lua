@@ -203,16 +203,18 @@ end
 
 -- the plane right overhead, over the board's clock for a moment: its card once, with its model on the bottom line
 -- the board asks the source "over", raises this app for the answer's seconds, and shows each plane once
+-- ctx.card says it has a real one: without it, someone tapped Show in the app, and a made up plane shows
 local SAMPLE = {id = "MOO128", kind = "airliner", call = "MOO128", airline = "MOO AIR", number = "128", color = "2dc4b2",
   from = "JFK", to = "LAX", type = "AIRBUS A320", feet = 34000}
 local over, before
 local function overhead(ctx)
   local t = ctx.elapsedMs
-  if not over or t < before then
-    local value = type(data.over) == "table" and data.over.value
+  if not over or t == 0 or t < before then
+    local value = ctx.card and type(data.over) == "table" and data.over.value
     local plane = type(value) == "table" and type(value.planes) == "table" and value.planes[1]
+    if ctx.card and type(plane) ~= "table" then over = nil popup.done() return end
     local seconds = type(value) == "table" and type(value.card) == "table" and value.card.seconds
-    over = card(type(plane) == "table" and plane or SAMPLE, false)
+    over = card(ctx.card and plane or SAMPLE, false)
     over.pages, over.last = {over.pages[1]}, (type(seconds) == "number" and seconds or 7) * 1000
     if over.hello > 0 then over.hello = 2000 end
     state.now = over.name .. " overhead"

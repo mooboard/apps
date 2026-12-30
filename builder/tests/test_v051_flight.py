@@ -150,7 +150,7 @@ class OverTheClock(unittest.TestCase):
     def card(self, p, seconds=7):
         b = Board()
         b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": "a", "seconds": seconds}, "next": 60, "planes": [p]}}})
-        return lambda ms: b.at(50000 + ms, popup=True, elapsedMs=ms)
+        return lambda ms: b.at(50000 + ms, popup=True, card=True, elapsedMs=ms)
 
     def test_it_comes_holds_and_goes(self):
         at = self.card(plane())
@@ -171,9 +171,25 @@ class OverTheClock(unittest.TestCase):
         self.assertTrue(lit(at(5000), 0, 28))
         self.assertFalse(lit(at(8000)))
 
-    def test_with_no_plane_it_draws_a_made_up_one(self):
+    def test_only_show_draws_the_made_up_plane(self):
+        # raised from the app's Show: no card, so the sample, even beside an old answer
         b = Board()
-        self.assertGreater(len(lit(b.at(3000, popup=True, elapsedMs=3000))), 200)
+        b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": "a", "seconds": 7}, "planes": [plane()]}}})
+        self.assertGreater(len(lit(b.at(3000, popup=True, card=False, elapsedMs=3000))), 200)
+        self.assertEqual(b.now(), "MOO AIR overhead")
+        # raised with a card and no plane: nothing, and handed back
+        for data in ({}, {"over": {"status": "ok", "value": {"card": {"id": "a"}, "planes": []}}}):
+            b = Board()
+            b.rt.json("data", data)
+            for ms in (0, 1000, 3000):
+                self.assertFalse(lit(b.at(50000 + ms, popup=True, card=True, elapsedMs=ms)))
+
+    def test_a_card_cut_short_at_once_never_stays_for_the_next(self):
+        b = Board()
+        for id, line, start in (("a", "DELTA", 50000), ("b", "UNITED", 90000)):
+            b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": id, "seconds": 7}, "planes": [plane(id, airline=line)]}}})
+            b.at(start, popup=True, card=True, elapsedMs=0)   # one frame, then a message took it
+        self.assertEqual(b.now(), "UNITED overhead")
 
     def test_its_own_turn_is_as_before(self):
         b = Board()
