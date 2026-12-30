@@ -199,6 +199,14 @@ local GROUND = {
   {{14, 8, "w"}, {59, 8, "g"}},
 }
 local PAINT = {g = "#2f8a46", w = "#a8c4d8"}
+-- each row's color at each of the 80 dots
+local MAP = {}
+for row = 1, #GROUND do
+  MAP[row] = {}
+  for _, run in ipairs(GROUND[row]) do
+    for i = run[1], run[1] + run[2] - 1 do MAP[row][i % 80] = PAINT[run[3]] end
+  end
+end
 
 local function globe(ctx)
   for x = 2, 38 do
@@ -209,9 +217,8 @@ local function globe(ctx)
     local at = (x + ctx.monoMs // 260) % 80
     for row = 1, #GROUND do
       if top + row <= 30 then
-        for _, run in ipairs(GROUND[row]) do
-          if at >= run[1] and at < run[1] + run[2] then screen.pixel(x, top + row, PAINT[run[3]]) end
-        end
+        local c = MAP[row][at]
+        if c then screen.pixel(x, top + row, c) end
       end
     end
     screen.pixel(x, top - 1, "#0a2c48")
@@ -282,9 +289,11 @@ local function drawEclipse(ctx, e, days)
   else
     for dy = -11, 11 do
       local w = math.floor(math.sqrt(11.4 ^ 2 - dy * dy))
-      for x = -w, w do
-        local dark = (x - slide) ^ 2 + dy * dy <= 132
-        screen.pixel(17 + x, 16 + dy, dark and "#9a2c1c" or "#e8e4d0")
+      screen.rect(17 - w, 16 + dy, 2 * w + 1, 1, "#e8e4d0", true)
+      if dy * dy <= 132 then
+        local n = math.floor(math.sqrt(132 - dy * dy))
+        local a, b = math.max(-w, slide - n), math.min(w, slide + n)
+        if b >= a then screen.rect(17 + a, 16 + dy, b - a + 1, 1, "#9a2c1c", true) end
       end
     end
   end
