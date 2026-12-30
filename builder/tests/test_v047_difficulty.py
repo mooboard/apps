@@ -33,7 +33,7 @@ def manifest(folder):
 class Manifests(unittest.TestCase):
     def test_every_game_with_settings_is_listed(self):
         with_settings = sorted(p.parent.name for p in (ROOT / "Games").glob("*/mooboard.json")
-                               if "settings" in json.loads(p.read_text(encoding="utf-8")))
+                               if json.loads(p.read_text(encoding="utf-8")).get("settings"))
         self.assertEqual(with_settings, sorted(VERSIONS))
 
     def test_each_takes_difficulty_and_no_speed(self):
