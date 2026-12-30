@@ -227,12 +227,18 @@ def _spans(dates, first, years):
     return out
 
 
+def _hands_over(first, second):
+    """first starts on second's last day: a board takes the row listed first, so second only covers the moment the
+    next one takes to load, and midnight never shows the usual clock"""
+    return second[0] < first[0] == second[1]
+
+
 def check_overlaps(events, generated):
     first = int(generated[:4]) - 1
     spans = [(e["name"], _spans(e["dates"], first, OVERLAP_YEARS)) for e in events]
     for i, (a, ours) in enumerate(spans):
         for b, theirs in spans[i + 1:]:
-            if any(s1 <= e2 and s2 <= e1 for s1, e1 in ours for s2, e2 in theirs):
+            if any(s1 <= e2 and s2 <= e1 and not _hands_over((s1, e1), (s2, e2)) for s1, e1 in ours for s2, e2 in theirs):
                 raise build.Refused("%s and %s overlap: a board shows one event at a time" % (a, b))
 
 
