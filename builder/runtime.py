@@ -22,11 +22,11 @@ def _plain(value):
     if isinstance(value,dict):return all(_plain(k) and _plain(v) for k,v in value.items())
     return True
 
-ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds')
+ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds', 'song', 'plays')
 STATUS_ICONS = ('football', 'basketball', 'soccer')
-LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8'}
+LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8', 11: '0.5.1'}
 CAPS = ('speaker', 'card', 'buttons', 'wheel', 'light-sensor', 'gaming')
-SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many')
+SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many', 'help')
 CONTROL_ORDER = ('key', 'type', 'label', 'arg', 'min', 'max', 'chars', 'add')
 SOURCE_ORDER = ('key', 'url', 'refresh', 'headers', 'near', 'card')
 COMPLICATION_ORDER = ('key', 'label', 'source', 'path', 'icon', 'format', 'decimals', 'change', 'size', 'refresh', 'levels')
@@ -90,6 +90,7 @@ def check(man):
         refuse(not isinstance(key, str) or not KEY.fullmatch(key) or key in seen, 'Setting keys must be unique')
         seen.add(key)
         refuse(not text(setting.get('label'), 24), 'A setting needs a label of at most 24 characters')
+        refuse('help' in setting and not text(setting['help'], 96), "A setting's help is at most 96 characters")
         if kind == 'secret':
             maximum = setting.get('max')
             refuse(type(maximum) is not int or not 1 <= maximum <= 256 or 'default' in setting, 'A secret setting needs a max of 1 to 256 and no default')
@@ -110,7 +111,7 @@ def check(man):
             refuse(type(maximum) is not int or not 1 <= maximum <= 256 or (not isinstance(default, str)) or (len(default) > maximum) or (not isinstance(source, str)) or (not KEY.fullmatch(source)) or (type(setting.get('many', False)) is not bool), 'A pick setting needs a default, a max of 1 to 256, and a from')
         else:
             raise package.Refused('Setting types are text, secret, toggle, color, choice, and pick')
-        allowed = {'key', 'type', 'label'} | (set() if kind == 'secret' else {'default'}) | ({'max'} if kind in ('text', 'secret') else {'options'} if kind == 'choice' else {'max', 'from'} | {'many'} & set(setting) if kind == 'pick' else set())
+        allowed = {'key', 'type', 'label'} | {'help'} & set(setting) | (set() if kind == 'secret' else {'default'}) | ({'max'} if kind in ('text', 'secret') else {'options'} if kind == 'choice' else {'max', 'from'} | {'many'} & set(setting) if kind == 'pick' else set())
         refuse(set(setting) != allowed, 'A setting has fields for another type')
     controls = man.get('controls', [])
     refuse(not isinstance(controls, list) or len(controls) > 16, 'An app has at most 16 controls')
@@ -206,6 +207,7 @@ def check(man):
     newer = any((k in item for item in complications for k in ('change', 'size', 'refresh'))) or any(('{' in str(item.get(k, '')) for item in complications for k in ('path', 'change', 'label'))) or any((s.get('type') == 'secret' for s in settings))
     least = LEVEL_FIRMWARE[man['api']] if 'api' in man else man['minFirmware']
     floor = tuple((int(n) for n in least.split('-')[0].split('.')))
+    refuse(any('help' in s for s in settings) and floor < (0, 5, 1), "A setting's help needs api 11 or minFirmware 0.5.1 or later")
     refuse(newer and floor < (0, 4, 4), 'Complication change, size, refresh, setting paths, and secret settings need minFirmware 0.4.4 or later')
     refuse(any((s.get('type') == 'pick' for s in settings)) and floor < (0, 4, 7), 'Pick settings need minFirmware 0.4.7 or later')
     placed = any(('levels' in item for item in complications)) or any(('near' in s or '{place.' in str(s.get('url', '')) for s in sources))
@@ -218,6 +220,12 @@ def check(man):
         names = man['sounds']
         refuse(not isinstance(names, list) or not 1 <= len(names) <= SOUNDS_MAX or len(set(map(str, names))) != len(names) or any((not isinstance(n, str) or not SOUND.fullmatch(n) for n in names)), SOUNDS_WORDS)
         refuse(floor < (0, 4, 8), 'Own sounds need api 10 or minFirmware 0.4.8 or later')
+    if 'song' in man:
+        refuse(man['song'] is not True, 'song is true or left out')
+        refuse(floor < (0, 5, 1), 'The playing song needs api 11 or minFirmware 0.5.1 or later')
+    if 'plays' in man:
+        refuse(not any((s['type'] == 'toggle' and s['key'] == man['plays'] for s in settings)), "plays names the app's toggle setting that turns the counts on")
+        refuse(floor < (0, 5, 1), 'Play counts need api 11 or minFirmware 0.5.1 or later')
     return man
 
 def check_wav(name, body):
