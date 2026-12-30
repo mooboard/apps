@@ -22,7 +22,7 @@ internal build (X.Y.Z-alpha.N or X.Y.Z-beta.N) below it to VERSION in its packag
 stay as they are and every other minimum is left alone.
 A native app (u1228, builder/native.py) is a format 4 folder with app.mbnp, the store-signed code a board runs from
 PSRAM: its package is mooboard.json, icon.png, app.mbnp, then data/, index2.json lists it with "runtime": "native1"
-and index.json never does. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
+and index.json never does. One that was never built in and needs 0.5.1 is in index3.json alone. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
 --native-key build an app.mbnp that only its native.json names from the firmware repo.
 A music look is a native app in "Music Themes/". index2.json lists it in "themes", never in "apps" or "categories":
 0.4.10 boards and older phone apps read both of those and would show it as an app they can't run. A held app
@@ -585,13 +585,16 @@ def check_settings(settings, where):
                 raise Refused("%s: options must be 2 to 8 words of 1 to 16 characters and hold the default" % what)
 
 
-def check_controls(controls, settings, where):
-    """a catalog app's controls as the board reads them (pw_apps Manifest.cpp readControls) c2910"""
+def check_controls(controls, settings, where, sends=False):
+    """a catalog app's controls as the board reads them (pw_apps Manifest.cpp readControls) c2910 + `sends` a new native
+    app's own page may ask it with nothing drawn"""
     if not isinstance(controls, list) or len(controls) > CONTROLS_MAX:
         raise Refused("%s: controls must be a list of at most %d" % (where, CONTROLS_MAX))
     texts = {s["key"] for s in settings if s["type"] == "text"}
     seen = {}
     fields = {"button": {"arg"}, "stepper": {"min", "max"}, "readout": set(), "list": {"max", "chars", "add"}}
+    if sends:
+        fields["send"] = set()
     for c in controls:
         if not isinstance(c, dict) or not isinstance(c.get("key"), str) or not KEY.fullmatch(c["key"]):
             raise Refused("%s: a control's key must be a-z then a-z, 0-9 and _, 16 at most" % where)
@@ -1552,7 +1555,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
                 newer3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
                 say("%s/%s/%s: %s, %d bytes, from %s" % (category, folder, faces.NEWER, name, len(package), man["minFirmware"]))
             continue
-        if category in LOOKS and index3_alone(category, man["minFirmware"]):
+        if category in LOOKS and index3_alone(category, man["minFirmware"]) or \
+                "native" in man and "part" not in man and not met_by_index2(man["minFirmware"]):
             rows3.append(index3_row(dict(row, runtime=RUNTIMES["native1"], draw=draw), man, icons3, icon, led))
             say("%s/%s: %s, %d bytes, %d entries, index3 alone" % (category, folder, name, len(package), count))
             continue

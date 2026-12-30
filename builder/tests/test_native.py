@@ -136,7 +136,8 @@ class NativeTest(NativeCase):
         self.refused(self.tree(blob=False), "needs app.mbnp")
 
     def test_a_native_app_takes_only_its_own_keys_and_a_new_enough_firmware(self):
-        self.refused(self.tree(manifest(settings=[])), "not a key a native app takes")
+        self.refused(self.tree(manifest(sounds=[])), "not a key a native app takes")
+        self.refused(self.tree(manifest(settings=[])), "needs minFirmware 0.5.1")   # one that was never built in
         self.refused(self.tree(manifest(minFirmware="0.4.10")), "needs minFirmware 0.5.0-alpha.1")
         self.refused(self.tree(manifest(runtime="lua54")), "format 4 with runtime")
         self.refused(self.tree(manifest(version="256.0.0")), "255")

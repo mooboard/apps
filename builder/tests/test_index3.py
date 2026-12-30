@@ -146,7 +146,7 @@ class Index3Test(NativeCase):
         above = code(self.key, app_id="snake", version="2.0.0", minor=5)
         self.refused(self.tree(blob=above), "needs sdk 1.5; boards run 1.0 to 1.4")
         self.refused(self.tree(), "needs sdk 1.4", native=self.options(sdk_minor=3))
-        self.assertEqual((5, 5), (native.SDK_MINOR, native.Options().sdk_minor))
+        self.assertEqual((7, 7), (native.SDK_MINOR, native.Options().sdk_minor))
 
     def test_the_package_is_the_same_app(self):
         for change in (dict(id="snakes"), dict(name="Snakes"), dict(by="someone"), dict(description="Another one."),
@@ -625,6 +625,65 @@ class Index3Test(NativeCase):
         with self.assertRaises(native.Refused) as caught:
             native.board_check3(out, self.board())
         self.assertIn("not the apps index2.json has", str(caught.exception))
+
+
+class NewAppTest(NativeCase):
+    """an app or a scene that was never built in, for boards from 0.5.1 on"""
+    BASE = "Ambiance/Koi Pond/"
+    FISH = {"key": "fish", "type": "choice", "label": "Fish", "default": "Some", "options": ["A few", "Some", "Many"]}
+    PLAY = {"key": "play", "type": "send", "label": "Play"}
+
+    def scene(self, minor=4, **changes):
+        man = dict({"format": 4, "id": "koi-pond", "name": "Koi Pond", "version": "1.0.0", "by": "mooboard",
+                    "description": "Big koi.", "category": "Ambiance", "runtime": "native1", "arch": "esp32s3",
+                    "minFirmware": "0.5.1", "boards": ["s3"], "settings": [self.FISH]}, **changes)
+        man = {k: v for k, v in man.items() if v is not None}
+        tree = Tree(self)
+        tree.app(man["category"], man["name"], man, {})
+        tree.write("%s/%s/app.mbnp" % (man["category"], man["name"]), code(self.key, app_id=man["id"], minor=minor))
+        return tree
+
+    def radio(self, **changes):
+        return self.scene(**dict(dict(id="radio", name="Radio", category="Lifestyle", minor=7, requires=["speaker"],
+                                      input=["keys"], controls=[self.PLAY]), **changes))
+
+    def lists(self, out):
+        return [json.loads(read(os.path.join(out, "index%s.json" % n))) for n in ("", "2", "3")]
+
+    def test_index3_alone_lists_it(self):
+        for tree, app_id, sdk in ((self.scene(), "koi-pond", "1.4"), (self.scene(minor=6), "koi-pond", "1.6"),
+                                  (self.radio(), "radio", "1.7")):
+            out = self.built(tree)
+            one, two, three = self.lists(out)
+            self.assertFalse([r for r in one["apps"] + two["apps"] if r["id"] == app_id])
+            row = next(r for r in three["apps"] if r["id"] == app_id)
+            self.assertEqual(("native1", "native1", "0.5.1", None), (row["uses"], row["runtime"], row["minFirmware"], row.get("moved")))
+            self.assertEqual(["speaker"] if app_id == "radio" else None, row.get("requires"))
+            with zipfile.ZipFile(os.path.join(out, row["file"])) as z:
+                man = json.loads(z.read("mooboard.json"))
+            self.assertEqual((sdk, [self.FISH]), (man["sdk"], man["settings"]))
+            passed = native.board_check3(out, native.Board("0.5.1", trust=[self.xy]), order=build.order)
+            self.assertIn("%s 1.0.0" % app_id, " ".join(passed))
+            with self.assertRaisesRegex(native.Refused, "needs firmware 0.5.1"):
+                native.board_check3(out, native.Board("0.5.0", trust=[self.xy]), order=build.order)
+
+    def test_the_older_lists_are_the_same_without_it(self):
+        with_it, without = self.built(self.scene()), self.built(Tree(self))
+        for name in ("index.json", "index2.json", "icons2.bin"):
+            self.assertEqual(read(os.path.join(without, name)), read(os.path.join(with_it, name)), name)
+
+    def test_what_is_refused(self):
+        for tree, words in ((self.scene(minor=8), "needs sdk 1.8"), (self.scene(minFirmware="0.5.0"), "needs minFirmware 0.5.1"),
+                            (self.scene(id="dune"), "was built in"), (self.scene(controls=[self.PLAY]), "settings alone"),
+                            (self.scene(requires=["speaker"]), "settings alone"),
+                            (self.radio(requires=["horn"]), "requires must be"), (self.radio(input=["wheel"]), "input must be"),
+                            (self.radio(controls=[dict(self.PLAY, arg=1)]), "only its own fields"),
+                            (self.scene(minor=6, settings=None, minFirmware="0.5.0", category="Lifestyle"), "sdk 1.6 needs minFirmware 0.5.1")):
+            self.refused(tree, words)
+
+    def test_an_app_built_in_once_has_no_send(self):
+        with self.assertRaisesRegex(build.Refused, "button, stepper, readout or list"):
+            build.check_controls([self.PLAY], [], "here")
 
 
 if __name__ == "__main__":
