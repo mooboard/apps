@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.1",
+    "date": "2026-12-30",
+    "notes": "The bonsai has a room now, with the season outside its window, tea that steams, and a paper lantern that glows at night."
+  },
+  {
     "version": "1.0",
     "date": "2026-11-24",
     "notes": "First release. A bonsai that follows the seasons, with blossoms, deep green, falling leaves, and snow."

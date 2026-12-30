@@ -1,3 +1,4 @@
 [
+  {"version": "1.1", "date": "2026-12-30", "notes": "Bars stand taller for more rain and turn white for snow, with the minutes under them. When rain is falling it says when it stops. A dry hour has a quiet sun."},
   {"version": "1.0", "date": "2026-11-24", "notes": "First release. A heads-up when rain or snow starts within the hour. Quiet otherwise."}
 ]

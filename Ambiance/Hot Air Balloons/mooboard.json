@@ -1,0 +1,40 @@
+{
+  "format": 4,
+  "id": "hot-air-balloons",
+  "name": "Hot Air Balloons",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Balloons drift over misty valleys as the sky changes.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "sky",
+      "type": "choice",
+      "label": "Sky",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Sunrise",
+        "Sunset",
+        "Night"
+      ]
+    },
+    {
+      "key": "balloons",
+      "type": "choice",
+      "label": "Balloons",
+      "default": "Some",
+      "options": [
+        "A few",
+        "Some",
+        "Many"
+      ]
+    }
+  ]
+}

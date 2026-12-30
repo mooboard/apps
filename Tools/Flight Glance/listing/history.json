@@ -1,5 +1,4 @@
 [
-  {"version": "1.3", "date": "2026-10-27", "notes": "Airline logos, crew schedules, and areas you draw on a map. Filter by airline, aircraft class, speed, route, or airport, and add two city clocks for a quiet sky."},
-  {"version": "1.2", "date": "2026-10-27", "notes": "Seven views with routes, progress, and arrival estimates, plus a tour through all of them. Choose what shows when the sky is quiet and title flights by callsign or tail number."},
-  {"version": "1.1", "date": "2026-10-27", "notes": "First release. Live aircraft near your board or anywhere you follow them, with a detail card and a radar view."}
+  {"version": "2.1", "date": "2026-12-30", "notes": "Planes over the clock. Turn it on, and a plane right overhead shows for a few seconds, then the clock is back. Each plane shows once."},
+  {"version": "2.0", "date": "2026-12-26", "notes": "A new Flight Glance, drawn from the start. The airline's logo, the route in large letters, and what kind of plane it is. Rare planes get a hello, and a quiet sky shows the time. Lock it to keep it on your board."}
 ]

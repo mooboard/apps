@@ -1,0 +1,40 @@
+{
+  "format": 2,
+  "id": "night-windows",
+  "name": "Night Windows",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "The lit windows of four towers at night are the time.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "lights",
+      "type": "choice",
+      "label": "Lights",
+      "default": "Warm",
+      "options": [
+        "Warm",
+        "Cool",
+        "Mixed"
+      ]
+    },
+    {
+      "key": "sky",
+      "type": "choice",
+      "label": "Sky",
+      "default": "By the sun",
+      "options": [
+        "By the sun",
+        "Day",
+        "Sunset",
+        "Night"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds",
+    "color"
+  ]
+}

@@ -2,12 +2,37 @@
   "format": 2,
   "id": "mercury",
   "name": "Mercury",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "by": "mooboard",
   "description": "Liquid metal with a light sliding over it.",
   "category": "Clock Faces",
   "uses": "face",
-  "minFirmware": "0.5.0-alpha.3",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "metal",
+      "type": "choice",
+      "label": "Metal",
+      "default": "Silver",
+      "options": [
+        "Silver",
+        "Gold",
+        "Copper",
+        "Blue steel"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "Slow",
+      "options": [
+        "Slow",
+        "Lively",
+        "Still"
+      ]
+    }
+  ],
   "spots": [
     {
       "key": "topRight",
@@ -28,5 +53,9 @@
       ]
     }
   ],
-  "slide": 10
+  "slide": 10,
+  "takes": [
+    "seconds",
+    "color"
+  ]
 }

@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "window-cat",
+  "name": "Window Cat",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A cat on a windowsill with your real weather outside.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "coat",
+      "type": "choice",
+      "label": "Coat",
+      "default": "Orange",
+      "options": [
+        "Orange",
+        "Gray",
+        "Tuxedo",
+        "Calico"
+      ]
+    },
+    {
+      "key": "view",
+      "type": "choice",
+      "label": "View",
+      "default": "Garden",
+      "options": [
+        "Garden",
+        "City"
+      ]
+    }
+  ]
+}

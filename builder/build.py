@@ -22,7 +22,7 @@ internal build (X.Y.Z-alpha.N or X.Y.Z-beta.N) below it to VERSION in its packag
 stay as they are and every other minimum is left alone.
 A native app (u1228, builder/native.py) is a format 4 folder with app.mbnp, the store-signed code a board runs from
 PSRAM: its package is mooboard.json, icon.png, app.mbnp, then data/, index2.json lists it with "runtime": "native1"
-and index.json never does. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
+and index.json never does. One that was never built in and needs 0.5.1 is in index3.json alone. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
 --native-key build an app.mbnp that only its native.json names from the firmware repo.
 A music look is a native app in "Music Themes/". index2.json lists it in "themes", never in "apps" or "categories":
 0.4.10 boards and older phone apps read both of those and would show it as an app they can't run. A held app
@@ -37,6 +37,8 @@ phone app's Customization groups. A clock face that is data ("uses" "face", buil
 waiting.txt names is in none. No older board reads it, and nothing in it changes a byte of index2.json.
 A clock face's version for newer boards is in <Face>/newer/. Its row goes in index3.json's "newer", and "apps" keeps the version
 that 0.5.0-alpha.2 runs. A board from 0.5.0-alpha.3 on takes the newest one it can run.
+words.json at the repo's top gives apps a newer line for the Store, by id. It goes in index3.json as "about", for the phone
+app alone: boards pass it over, and hold "description" to the package's own, so changing that one needs a new version.
 Python 3 standard library and the openssl command only.
 """
 import argparse
@@ -80,6 +82,7 @@ CALENDARS = "Calendar Themes"   # the calendar's looks + they need sdk 1.5, so i
 THEMES = "Music Themes"
 LOOKS = (THEMES, CALENDARS)
 THEMES_MAX = 32   # the firmware's kCatalogThemesMax
+WORDS_TOP = "words.json"
 INDEX2_NEWEST = "0.5.0-alpha.1"   # the newest firmware that reads index2.json + a look for later ones is in index3 alone
 # index3's "theme": what a row dresses, by its category + a face by its id, as the firmware's faceAppOf
 THEME_OF = {THEMES: "music", CALENDARS: "calendar", "Clock Faces": "clock", "Ambiance": "ambiance"}
@@ -270,7 +273,7 @@ ICON = 32
 NAME_MAX = 24
 DESCRIPTION_MAX = 80
 KEYS = ("format", "id", "name", "version", "by", "description", "category", "uses", "minFirmware", "api", "requires",
-        "boards", "cores", "settings", "controls", "lights", "spots", "slide")   # the last two are a clock face's
+        "boards", "cores", "settings", "controls", "lights", "spots", "slide", "takes")   # the last three are a clock face's
 # u931 c8920 + the firmware's app api levels, vendored from its tools/api/levels.json: each level's first firmware and
 # the parts an app may require
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "levels.json"), encoding="utf-8") as _levels:
@@ -582,13 +585,16 @@ def check_settings(settings, where):
                 raise Refused("%s: options must be 2 to 8 words of 1 to 16 characters and hold the default" % what)
 
 
-def check_controls(controls, settings, where):
-    """a catalog app's controls as the board reads them (pw_apps Manifest.cpp readControls) c2910"""
+def check_controls(controls, settings, where, sends=False):
+    """a catalog app's controls as the board reads them (pw_apps Manifest.cpp readControls) c2910 + `sends` a new native
+    app's own page may ask it with nothing drawn"""
     if not isinstance(controls, list) or len(controls) > CONTROLS_MAX:
         raise Refused("%s: controls must be a list of at most %d" % (where, CONTROLS_MAX))
     texts = {s["key"] for s in settings if s["type"] == "text"}
     seen = {}
     fields = {"button": {"arg"}, "stepper": {"min", "max"}, "readout": set(), "list": {"max", "chars", "add"}}
+    if sends:
+        fields["send"] = set()
     for c in controls:
         if not isinstance(c, dict) or not isinstance(c.get("key"), str) or not KEY.fullmatch(c["key"]):
             raise Refused("%s: a control's key must be a-z then a-z, 0-9 and _, 16 at most" % where)
@@ -619,6 +625,8 @@ def check_controls(controls, settings, where):
 def check_sheet(man, where):
     """settings and controls only for a catalog renderer and only the keys its firmware table takes c2911"""
     settings, controls = man.get("settings", []), man.get("controls", [])
+    if man["uses"] == faces.USES and "controls" not in man:   # its settings are its own, checked with it (faces.load)
+        return
     if man["uses"] not in CATALOG_USES:
         if "settings" in man or "controls" in man:
             raise Refused("%s: a %s app takes no settings or controls" % (where, man["uses"]))
@@ -1256,6 +1264,23 @@ def index2_bytes(rows, generated, events=None, native_floor=None, parts=None, th
     return (json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
+def store_words(root, ids):
+    """words.json: the Store's own line for an app, by id, or none"""
+    path = os.path.join(root, WORDS_TOP)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        words = json.loads(_read(path).decode("utf-8"), object_pairs_hook=_unique)
+    except ValueError:
+        raise Refused("%s is not valid JSON (or repeats an id)" % WORDS_TOP)
+    for app_id, line in words.items() if isinstance(words, dict) else [(None, None)]:
+        if app_id not in ids:
+            raise Refused("%s: %s is no app here" % (WORDS_TOP, app_id))
+        if not _text(line, DESCRIPTION_MAX):
+            raise Refused("%s: %s needs 1 to %d characters on one line" % (WORDS_TOP, app_id, DESCRIPTION_MAX))
+    return words
+
+
 def met_by_index2(least):
     """whether the newest board that reads index2.json is new enough for this minFirmware"""
     return firmware_floor(least) <= firmware_floor(INDEX2_NEWEST)
@@ -1465,7 +1490,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
     cores, packages = build_cores(root, previous_cores, say)
     rows, rows2, icons2, seen, listed_apps, natives, parts, themes = [], [], bytearray(), set(), {}, [], [], []
     rows3, parts3, newer3, icons3 = [], [], [], bytearray()
-    waiting, face_ids = faces.waiting(root), []
+    waiting, face_ids, waits = faces.waiting(root), [], []   # waits: the held ones, which may have a line in words.json
     for category, folder in find_apps(root):
         try:
             man, icon, package, boards, count, words = load_app(root, category, folder, floor, native)
@@ -1473,6 +1498,7 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             if key:
                 raise Refused("%s/%s is held: pack it before a signed build" % (category, folder))
             say("held: %s" % held)
+            waits.append(held.man["id"])
             shown = listing.check(os.path.join(root, category, folder), held.man, held.icon, category,
                                   "%s/%s" % (category, folder))
             if shown is not None:
@@ -1529,7 +1555,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
                 newer3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
                 say("%s/%s/%s: %s, %d bytes, from %s" % (category, folder, faces.NEWER, name, len(package), man["minFirmware"]))
             continue
-        if category in LOOKS and index3_alone(category, man["minFirmware"]):
+        if category in LOOKS and index3_alone(category, man["minFirmware"]) or \
+                "native" in man and "part" not in man and not met_by_index2(man["minFirmware"]):
             rows3.append(index3_row(dict(row, runtime=RUNTIMES["native1"], draw=draw), man, icons3, icon, led))
             say("%s/%s: %s, %d bytes, %d entries, index3 alone" % (category, folder, name, len(package), count))
             continue
@@ -1588,6 +1615,10 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         say("%s: nativeFloor serial %d, %d rows" % (native_apps.FLOOR_FILE, serial, len(floor_rows)))
     index, index2, listed = index_bytes(rows, generated, events, native_floor), \
         index2_bytes(rows2, generated, events, native_floor, parts, themes), cores_bytes(cores, generated)
+    words3 = store_words(root, seen | set(waits))
+    for row in rows3 + parts3 + newer3:
+        if words3.get(row["id"], row["description"]) != row["description"]:
+            row["about"] = words3[row["id"]]
     index3 = index3_bytes(rows3, generated, events, native_floor, parts3, newer3)
     if len(rows3) > APPS3_MAX:
         raise Refused("index3.json is %d apps, over the %d a board reads" % (len(rows3), APPS3_MAX))

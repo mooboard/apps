@@ -111,8 +111,9 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", category), folder)
-            version = {BONSAI: "1.0.1", BREW: "1.0.2", AURORA: "1.1.0"}.get(folder, "1.0.0")
-            self.assertEqual((man["version"], man["by"], man["boards"]), (version, "mooboard", ["s3", "p4"]), folder)
+            newest = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))[0]["version"]
+            self.assertTrue(man["version"].startswith(newest + "."), folder)
+            self.assertEqual((man["by"], man["boards"]), ("mooboard", ["s3", "p4"]), folder)
 
     def test_ids_are_new_to_the_store(self):
         ids = {}
@@ -161,7 +162,6 @@ class RenamedStoreRules(unittest.TestCase):
     def test_history_starts_at_one_point_oh(self):
         for folder in APPS:
             rows = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(rows), 2 if folder == AURORA else 1, folder)
             self.assertEqual((rows[-1]["version"], rows[-1]["date"]), ("1.0", "2026-11-24"), folder)
             self.assertTrue(rows[-1]["notes"].startswith("First release."), folder)
 
@@ -294,10 +294,10 @@ class KitCheckFrame(unittest.TestCase):
             a.rt.frame(dict(self.CTX))
             a.rt.frame(dict(self.CTX, monoMs=500, elapsedMs=500))
 
-    def test_med_reminder_counts_doses_before_the_clock_is_set(self):
+    def test_med_reminder_waits_for_the_clock(self):
         a = app(MEDS)
-        a.rt.frame(dict(self.CTX, hour=9))
-        self.assertEqual((a.state()["next"], a.state()["today"]), ("now", "0 of 1"))
+        self.assertGreater(host.count_lit(a.rt.frame(dict(self.CTX, hour=9))), 100)
+        self.assertNotIn("today", a.state())
 
 
 # ------------------------------------------------------------------------------------------------------ desk sprout
@@ -715,11 +715,18 @@ class BonsaiLifeApp(unittest.TestCase):
         rgb = frame(app(BONSAI, {"pot": "#3C6E8C"}), month=7)
         self.assertGreater(lit_in(rgb, 1, 20, 126, 30, lambda p: p == (0x3C, 0x6E, 0x8C)), 20)
 
-    def test_nothing_touches_the_edges(self):
+    def test_the_room_fills_the_board_by_day_and_night(self):
         for season in ("Spring", "Summer", "Fall", "Winter"):
             a = app(BONSAI, {"season": season})
-            for ms in range(0, 10000, 700):
-                self.assertEqual(touching_edges(frame(a, ms=ms)), [], (season, ms))
+            for night in (False, True):
+                rgb = frame(a, ms=700, night=night)
+                self.assertEqual(lit_in(rgb, 0, 0, 127, 31), 128 * 32, (season, night))
+
+    def test_the_room_turns_off_and_leaves_the_tree(self):
+        for season in ("Spring", "Summer", "Fall", "Winter"):
+            rgb = frame(app(BONSAI, {"season": season, "room": False}), ms=700)
+            self.assertEqual(touching_edges(rgb), [], season)
+            self.assertGreater(lit_in(rgb, 40, 0, 90, 30), 150, season)
 
 
 if __name__ == "__main__":

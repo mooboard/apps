@@ -1,7 +1,4 @@
 [
-  {
-    "version": "1.0",
-    "date": "2026-11-24",
-    "notes": "First release. A pet that wanders, eats when you feed it, shows hearts when you pet it, and naps at night."
-  }
+  {"version": "1.1", "date": "2026-12-30", "notes": "A new look for the pet, and a room to live in. The window shows the time of day, it plays with a ball, and it naps on its own cushion."},
+  {"version": "1.0", "date": "2026-11-24", "notes": "First release. A pet that wanders, eats when you feed it, shows hearts when you pet it, and naps at night."}
 ]

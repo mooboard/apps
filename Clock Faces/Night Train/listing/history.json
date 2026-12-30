@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.2",
+    "date": "2026-12-30",
+    "notes": "Show seconds puts them in the last car's window. Pick the season and the sky."
+  },
+  {
     "version": "1.1",
     "date": "2026-12-23",
     "notes": "Shows a complication in its sky."

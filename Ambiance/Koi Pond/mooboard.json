@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "koi-pond",
+  "name": "Koi Pond",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Big koi glide over stones under lily pads.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "fish",
+      "type": "choice",
+      "label": "Fish",
+      "default": "Some",
+      "options": [
+        "A few",
+        "Some",
+        "Many"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Day",
+        "Night"
+      ]
+    }
+  ]
+}

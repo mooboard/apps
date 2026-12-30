@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.1",
+    "date": "2026-12-30",
+    "notes": "Show seconds adds them under the time. Pick the card and the tiles, or use the clock color."
+  },
+  {
     "version": "1.0",
     "date": "2026-12-23",
     "notes": "First release."

@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "deep-dive",
+  "name": "Deep Dive",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Sink from sunny water to the creatures that glow.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "trip",
+      "type": "choice",
+      "label": "Trip",
+      "default": "Normal",
+      "options": [
+        "Slow",
+        "Normal",
+        "Stay deep"
+      ]
+    },
+    {
+      "key": "submarine",
+      "type": "choice",
+      "label": "Submarine",
+      "default": "Yellow",
+      "options": [
+        "Yellow",
+        "Red",
+        "None"
+      ]
+    }
+  ]
+}

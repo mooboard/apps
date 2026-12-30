@@ -22,13 +22,13 @@ def _plain(value):
     if isinstance(value,dict):return all(_plain(k) and _plain(v) for k,v in value.items())
     return True
 
-ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds')
+ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds', 'song', 'plays')
 STATUS_ICONS = ('football', 'basketball', 'soccer')
-LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8'}
+LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8', 11: '0.5.1'}
 CAPS = ('speaker', 'card', 'buttons', 'wheel', 'light-sensor', 'gaming')
-SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many')
+SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many', 'help')
 CONTROL_ORDER = ('key', 'type', 'label', 'arg', 'min', 'max', 'chars', 'add')
-SOURCE_ORDER = ('key', 'url', 'refresh', 'headers', 'near')
+SOURCE_ORDER = ('key', 'url', 'refresh', 'headers', 'near', 'card')
 COMPLICATION_ORDER = ('key', 'label', 'source', 'path', 'icon', 'format', 'decimals', 'change', 'size', 'refresh', 'levels')
 IMAGE = re.compile('images/[a-z0-9-]{1,32}\\.png\\Z')
 ICON_WORDS = 'A complication icon is a board icon or a 7 x 7 PNG in the package'
@@ -51,7 +51,7 @@ def label(value, maximum):
 
 def unique(pairs):
     result = {}
-    for key, value in pairs:
+    for (key, value) in pairs:
         if key in result:
             raise package.Refused('Duplicate manifest field: ' + key)
         result[key] = value
@@ -67,7 +67,7 @@ def check(man):
     refuse(type(man.get('format')) is not int or man['format'] != 3, 'A custom live app uses format 3')
     refuse(not isinstance(man.get('id'), str) or not re.fullmatch('[a-z0-9-]{3,32}', man['id']), 'App id must be 3 to 32 letters, numbers and hyphens')
     refuse(man['id'] in package.RESERVED_IDS, 'Choose your own app id')
-    for field, limit in (('name', 24), ('by', 32), ('description', 160)):
+    for (field, limit) in (('name', 24), ('by', 32), ('description', 160)):
         refuse(not label(man.get(field), limit), '%s must be 1 to %d plain characters' % (field, limit))
     refuse('minFirmware' not in man and 'api' not in man, "Name the app's api level or its minFirmware")
     for field in ('version', 'minFirmware'):
@@ -86,10 +86,11 @@ def check(man):
     seen = set()
     for setting in settings:
         refuse(not isinstance(setting, dict) or set(setting) - set(SETTING_ORDER), 'Invalid setting fields')
-        key, kind, default = (setting.get('key'), setting.get('type'), setting.get('default'))
+        (key, kind, default) = (setting.get('key'), setting.get('type'), setting.get('default'))
         refuse(not isinstance(key, str) or not KEY.fullmatch(key) or key in seen, 'Setting keys must be unique')
         seen.add(key)
         refuse(not text(setting.get('label'), 24), 'A setting needs a label of at most 24 characters')
+        refuse('help' in setting and not text(setting['help'], 96), "A setting's help is at most 96 characters")
         if kind == 'secret':
             maximum = setting.get('max')
             refuse(type(maximum) is not int or not 1 <= maximum <= 256 or 'default' in setting, 'A secret setting needs a max of 1 to 256 and no default')
@@ -110,14 +111,14 @@ def check(man):
             refuse(type(maximum) is not int or not 1 <= maximum <= 256 or (not isinstance(default, str)) or (len(default) > maximum) or (not isinstance(source, str)) or (not KEY.fullmatch(source)) or (type(setting.get('many', False)) is not bool), 'A pick setting needs a default, a max of 1 to 256, and a from')
         else:
             raise package.Refused('Setting types are text, secret, toggle, color, choice, and pick')
-        allowed = {'key', 'type', 'label'} | (set() if kind == 'secret' else {'default'}) | ({'max'} if kind in ('text', 'secret') else {'options'} if kind == 'choice' else {'max', 'from'} | {'many'} & set(setting) if kind == 'pick' else set())
+        allowed = {'key', 'type', 'label'} | {'help'} & set(setting) | (set() if kind == 'secret' else {'default'}) | ({'max'} if kind in ('text', 'secret') else {'options'} if kind == 'choice' else {'max', 'from'} | {'many'} & set(setting) if kind == 'pick' else set())
         refuse(set(setting) != allowed, 'A setting has fields for another type')
     controls = man.get('controls', [])
     refuse(not isinstance(controls, list) or len(controls) > 16, 'An app has at most 16 controls')
     seen_controls = set()
     for control in controls:
         refuse(not isinstance(control, dict) or set(control) - set(CONTROL_ORDER), 'Invalid control fields')
-        key, kind = (control.get('key'), control.get('type'))
+        (key, kind) = (control.get('key'), control.get('type'))
         refuse(not isinstance(key, str) or not KEY.fullmatch(key) or key in seen_controls, 'Control keys must be unique')
         seen_controls.add(key)
         refuse(kind not in ('button', 'stepper', 'readout', 'list'), 'Unknown control type')
@@ -127,7 +128,7 @@ def check(man):
         for field in re.findall('\\{([^{}]+)\\}', control['label']):
             refuse(not any((s['key'] == field and s['type'] == 'text' for s in settings)), 'Control labels refer only to text settings')
         if kind == 'stepper':
-            low, high = (control.get('min'), control.get('max'))
+            (low, high) = (control.get('min'), control.get('max'))
             refuse(type(low) is not int or type(high) is not int or (not -99999 <= low < high <= 99999), 'A stepper needs min and max')
         if kind == 'button' and 'arg' in control:
             refuse(type(control['arg']) is not int or not 0 <= control['arg'] <= 86400, 'Button arg must be 0 to 86400')
@@ -138,12 +139,12 @@ def check(man):
     seen_sources = set()
     for source in sources:
         refuse(not isinstance(source, dict) or set(source) - set(SOURCE_ORDER), 'Invalid source fields')
-        key, url, refresh = (source.get('key'), source.get('url'), source.get('refresh'))
+        (key, url, refresh) = (source.get('key'), source.get('url'), source.get('refresh'))
         refuse(not isinstance(key, str) or not KEY.fullmatch(key) or key in seen_sources, 'Data source keys must be unique')
         seen_sources.add(key)
         refuse(not isinstance(url, str) or not 1 <= len(url) <= 512 or (not package._plain(url)), 'A source needs a URL or a setting placeholder')
         secrets = {s['key'] for s in settings if s.get('type') == 'secret'}
-        for group, field in TOKEN.findall(url):
+        for (group, field) in TOKEN.findall(url):
             refuse(not (group == 'settings' and field in seen or (group == 'place' and field in ('lat', 'lon'))), 'Source URLs may refer only to declared settings, place.lat, and place.lon')
             refuse(field in secrets, 'A secret setting goes only in a header')
         sample = TOKEN.sub('sample', url)
@@ -152,20 +153,24 @@ def check(man):
         refuse(type(refresh) is not int or not 15 <= refresh <= 86400, 'Source refresh must be 15 to 86400 seconds')
         headers = source.get('headers', {})
         refuse(not isinstance(headers, dict) or len(headers) > 4, 'A source has at most 4 headers')
-        for key, value in headers.items():
+        for (key, value) in headers.items():
             refuse(not re.fullmatch('[A-Za-z][A-Za-z0-9-]{0,47}', key) or key.lower() in ('host', 'content-length', 'connection', 'cookie'), 'Unsupported source header')
             refuse(not isinstance(value, str) or len(value) > 512 or (not package._plain(value)), 'Invalid source header value')
             refuse(not TOKEN.search(value), 'Put API credentials in local secrets, never in the package')
-            for group, field in TOKEN.findall(value):
+            for (group, field) in TOKEN.findall(value):
                 refuse(group == 'settings' and field not in seen, 'Header settings must be declared')
                 refuse(group == 'place', "The board's place goes only in a source URL")
             sample = TOKEN.sub('sample', value)
             refuse('{' in sample or '}' in sample, 'Invalid source header placeholder')
+        if 'card' in source:
+            card = source['card']
+            kinds = {s['key']: s.get('type') if s.get('type') != 'toggle' or s.get('default') is False else 'on' for s in settings}
+            refuse(not isinstance(card, dict) or set(card) - {'on', 'every'} or 'headers' in source or ('near' in source) or (not url.startswith('https://api.mooboard.co/')) or (kinds.get(card.get('on')) != 'toggle') or ('every' in card and kinds.get(card['every']) != 'choice') or (sum(('card' in s for s in sources)) > 1), "An app has one card, from mooboard's server, with a toggle that starts off and a choice of minutes")
         if 'near' in source:
             near = source['near']
             parts = near.split(',') if isinstance(near, str) and len(near) <= 40 and re.fullmatch('[-0-9.,]+', near) else []
             try:
-                lat, lon, km = (float(p) for p in parts) if len(parts) == 3 else (None, None, None)
+                (lat, lon, km) = (float(p) for p in parts) if len(parts) == 3 else (None, None, None)
             except ValueError:
                 lat = lon = km = None
             refuse(lat is None or not (-90 <= lat <= 90 and -180 <= lon <= 180 and (1 <= km <= 2000)), "A source's near is lat,lon,km with km 1 to 2000")
@@ -202,10 +207,12 @@ def check(man):
     newer = any((k in item for item in complications for k in ('change', 'size', 'refresh'))) or any(('{' in str(item.get(k, '')) for item in complications for k in ('path', 'change', 'label'))) or any((s.get('type') == 'secret' for s in settings))
     least = LEVEL_FIRMWARE[man['api']] if 'api' in man else man['minFirmware']
     floor = tuple((int(n) for n in least.split('-')[0].split('.')))
+    refuse(any('help' in s for s in settings) and floor < (0, 5, 1), "A setting's help needs api 11 or minFirmware 0.5.1 or later")
     refuse(newer and floor < (0, 4, 4), 'Complication change, size, refresh, setting paths, and secret settings need minFirmware 0.4.4 or later')
     refuse(any((s.get('type') == 'pick' for s in settings)) and floor < (0, 4, 7), 'Pick settings need minFirmware 0.4.7 or later')
     placed = any(('levels' in item for item in complications)) or any(('near' in s or '{place.' in str(s.get('url', '')) for s in sources))
     refuse(placed and floor < (0, 4, 4), "Complication levels, the board's place, and near need minFirmware 0.4.4 or later")
+    refuse(any(('card' in s for s in sources)) and floor < (0, 5, 1), 'A card over the clock needs minFirmware 0.5.1 or later')
     if 'statusIcon' in man:
         refuse(man['statusIcon'] not in STATUS_ICONS, 'statusIcon is football, basketball, or soccer')
         refuse(floor < (0, 4, 5), 'A status bar icon needs api 8 or minFirmware 0.4.5 or later')
@@ -213,6 +220,12 @@ def check(man):
         names = man['sounds']
         refuse(not isinstance(names, list) or not 1 <= len(names) <= SOUNDS_MAX or len(set(map(str, names))) != len(names) or any((not isinstance(n, str) or not SOUND.fullmatch(n) for n in names)), SOUNDS_WORDS)
         refuse(floor < (0, 4, 8), 'Own sounds need api 10 or minFirmware 0.4.8 or later')
+    if 'song' in man:
+        refuse(man['song'] is not True, 'song is true or left out')
+        refuse(floor < (0, 5, 1), 'The playing song needs api 11 or minFirmware 0.5.1 or later')
+    if 'plays' in man:
+        refuse(not any((s['type'] == 'toggle' and s['key'] == man['plays'] for s in settings)), "plays names the app's toggle setting that turns the counts on")
+        refuse(floor < (0, 5, 1), 'Play counts need api 11 or minFirmware 0.5.1 or later')
     return man
 
 def check_wav(name, body):
@@ -224,9 +237,9 @@ def check_wav(name, body):
         bad('is over 64 KB')
     if len(body) < 12 or body[:4] != b'RIFF' or body[8:12] != b'WAVE':
         bad('is not a WAV file')
-    fmt, data, fact, at = (None, None, 0, 12)
+    (fmt, data, fact, at) = (None, None, 0, 12)
     while at + 8 <= len(body):
-        kind, size = (body[at:at + 4], struct.unpack_from('<I', body, at + 4)[0])
+        (kind, size) = (body[at:at + 4], struct.unpack_from('<I', body, at + 4)[0])
         if size > len(body) - at - 8:
             bad('is cut short')
         chunk = body[at + 8:at + 8 + size]
@@ -239,7 +252,7 @@ def check_wav(name, body):
         at += 8 + size + (size & 1)
     if fmt is None or data is None:
         bad('is not a WAV file')
-    codec, channels, rate, _, align, bits = struct.unpack_from('<HHIIHH', fmt)
+    (codec, channels, rate, _, align, bits) = struct.unpack_from('<HHIIHH', fmt)
     if channels != 1:
         bad('is not mono')
     if not 16000 <= rate <= 32000:
@@ -266,7 +279,7 @@ def sounds(folder, man):
     shelf = data / 'sounds'
     found = sorted((p.name for p in shelf.iterdir() if not p.name.startswith('.'))) if shelf.is_dir() else []
     refuse(any((name[:-4] not in named or not name.endswith('.wav') for name in found)), 'A sound sounds does not name')
-    entries, total = ([], 0)
+    (entries, total) = ([], 0)
     for name in sorted(named):
         path = 'data/sounds/%s.wav' % name
         refuse(name + '.wav' not in found, '%s is missing' % path)
@@ -280,16 +293,16 @@ def sounds(folder, man):
 
 def canonical(man):
     result = {key: man[key] for key in ORDER if key in man}
-    for field, order in (('settings', SETTING_ORDER), ('controls', CONTROL_ORDER), ('sources', SOURCE_ORDER), ('complications', COMPLICATION_ORDER)):
+    for (field, order) in (('settings', SETTING_ORDER), ('controls', CONTROL_ORDER), ('sources', SOURCE_ORDER), ('complications', COMPLICATION_ORDER)):
         if field in result:
             result[field] = [{key: item[key] for key in order if key in item} for item in result[field]]
     return (json.dumps(result, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
 
 def zip_bytes(entries):
-    local, central = (bytearray(), bytearray())
-    for name, body in entries:
+    (local, central) = (bytearray(), bytearray())
+    for (name, body) in entries:
         encoded = name.encode('ascii')
-        crc, size, offset = (zlib.crc32(body), len(body), len(local))
+        (crc, size, offset) = (zlib.crc32(body), len(body), len(local))
         local.extend(struct.pack('<I5H3I2H', 67324752, 10, 0, 0, 0, 33, crc, size, size, len(encoded), 0) + encoded + body)
         central.extend(struct.pack('<I6H3I5H2I', 33639248, 788, 10, 0, 0, 0, 33, crc, size, size, len(encoded), 0, 0, 0, 0, 33188 << 16, offset) + encoded)
     return bytes(local + central + struct.pack('<I4H2IH', 101010256, 0, 0, len(entries), len(entries), len(central), len(local), 0))

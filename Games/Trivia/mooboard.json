@@ -1,0 +1,15 @@
+{
+  "format": 3,
+  "id": "trivia",
+  "name": "Trivia",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A party game for up to 8. The questions are on your phones, and the race is on your mooboard.",
+  "category": "Games",
+  "runtime": "lua54",
+  "minFirmware": "0.5.0",
+  "boards": ["s3"],
+  "settings": [],
+  "controls": [],
+  "sources": []
+}

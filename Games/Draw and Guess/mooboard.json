@@ -1,0 +1,17 @@
+{
+  "format": 3,
+  "id": "draw-and-guess",
+  "name": "Draw and Guess",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "One draws on a phone, it shows on your mooboard, and the rest guess. For 2 to 8.",
+  "category": "Games",
+  "runtime": "lua54",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [],
+  "controls": [],
+  "sources": []
+}

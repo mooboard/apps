@@ -1,5 +1,10 @@
 [
   {
+    "version": "1.1",
+    "date": "2026-12-30",
+    "notes": "Show seconds writes them large beside the time. Pick the paper and the side the date is on, or use the clock color."
+  },
+  {
     "version": "1.0",
     "date": "2026-12-23",
     "notes": "First release."

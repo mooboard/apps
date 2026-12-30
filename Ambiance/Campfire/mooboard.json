@@ -1,0 +1,38 @@
+{
+  "format": 4,
+  "id": "campfire",
+  "name": "Campfire",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A fire, a tent, and a sky full of stars.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "place",
+      "type": "choice",
+      "label": "Place",
+      "default": "Forest",
+      "options": [
+        "Forest",
+        "Lake"
+      ]
+    },
+    {
+      "key": "fire",
+      "type": "choice",
+      "label": "Fire",
+      "default": "Steady",
+      "options": [
+        "Low",
+        "Steady",
+        "Big"
+      ]
+    }
+  ]
+}

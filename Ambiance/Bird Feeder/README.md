@@ -1,0 +1,10 @@
+# Bird Feeder
+
+Birds of the season come to the feeder, in your real weather.
+
+## Settings
+
+- Season follows the date, or pick spring, summer, fall, or winter.
+- Light follows the clock, or stays day or night.
+
+It plays in Ambiance. Change its settings in the mooboard app.

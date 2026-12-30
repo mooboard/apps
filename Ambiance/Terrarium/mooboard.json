@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "terrarium",
+  "name": "Terrarium",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A planted tank with a frog, a gecko, or a snail.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "tank",
+      "type": "choice",
+      "label": "Tank",
+      "default": "Rainforest",
+      "options": [
+        "Rainforest",
+        "Desert",
+        "Mushrooms"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Day",
+        "Night"
+      ]
+    }
+  ]
+}

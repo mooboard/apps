@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "marble-run",
+  "name": "Marble Run",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Marbles roll, loop, and ring a bell on a track that changes.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "marbles",
+      "type": "choice",
+      "label": "Marbles",
+      "default": "Some",
+      "options": [
+        "Few",
+        "Some",
+        "Many"
+      ]
+    },
+    {
+      "key": "look",
+      "type": "choice",
+      "label": "Look",
+      "default": "Wood and brass",
+      "options": [
+        "Wood and brass",
+        "Neon",
+        "Toy"
+      ]
+    }
+  ]
+}

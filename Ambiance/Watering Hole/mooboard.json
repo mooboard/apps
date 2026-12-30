@@ -1,0 +1,42 @@
+{
+  "format": 4,
+  "id": "watering-hole",
+  "name": "Watering Hole",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Elephants, zebras, giraffes, and big cats come to drink.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "visitors",
+      "type": "choice",
+      "label": "Visitors",
+      "default": "By the hour",
+      "options": [
+        "By the hour",
+        "Elephants",
+        "Zebras",
+        "Giraffes",
+        "Big cats"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Day",
+        "Sunset",
+        "Night"
+      ]
+    }
+  ]
+}

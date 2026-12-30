@@ -1,0 +1,40 @@
+{
+  "format": 2,
+  "id": "high-tide",
+  "name": "High Tide",
+  "version": "1.1.0",
+  "by": "mooboard",
+  "description": "The hour fills the panel with color, like the tide coming in.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "paper",
+      "type": "choice",
+      "label": "Paper",
+      "default": "Cream",
+      "options": [
+        "Cream",
+        "Night",
+        "Sand",
+        "Mist"
+      ]
+    },
+    {
+      "key": "waves",
+      "type": "choice",
+      "label": "Waves",
+      "default": "Gentle",
+      "options": [
+        "Gentle",
+        "Lively",
+        "Still"
+      ]
+    }
+  ],
+  "takes": [
+    "seconds",
+    "color"
+  ]
+}

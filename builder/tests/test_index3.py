@@ -146,7 +146,7 @@ class Index3Test(NativeCase):
         above = code(self.key, app_id="snake", version="2.0.0", minor=5)
         self.refused(self.tree(blob=above), "needs sdk 1.5; boards run 1.0 to 1.4")
         self.refused(self.tree(), "needs sdk 1.4", native=self.options(sdk_minor=3))
-        self.assertEqual((5, 5), (native.SDK_MINOR, native.Options().sdk_minor))
+        self.assertEqual((7, 7), (native.SDK_MINOR, native.Options().sdk_minor))
 
     def test_the_package_is_the_same_app(self):
         for change in (dict(id="snakes"), dict(name="Snakes"), dict(by="someone"), dict(description="Another one."),
@@ -191,7 +191,10 @@ class Index3Test(NativeCase):
         for category, folder in build.find_apps(REPO):
             man = json.loads(read(os.path.join(REPO, category, folder, "mooboard.json")))
             apps[man["id"]] = man.get("uses")
-        self.assertEqual(native.MOVED_FROM, {k: apps.get(k) for k in native.MOVED_FROM})
+        # the first Flight Glance left the Store for its own app, flight-glance-2, and the firmware's list keeps its name
+        self.assertNotIn("flight-glance", apps)
+        here = {k: v for k, v in native.MOVED_FROM.items() if k != "flight-glance"}
+        self.assertEqual(here, {k: apps.get(k) for k in here})
         theirs = os.path.join(FIRMWARE, "tools", "moved_from.json")
         if os.path.isfile(theirs):
             self.assertEqual(json.loads(read(theirs)), native.MOVED_FROM)
@@ -531,6 +534,41 @@ class Index3Test(NativeCase):
         tree.write("Ambiance/Plasma/native/mooboard.json", json.dumps(dict(man, settings=[{"key": "speed"}])))
         self.refused(tree, "Ambiance/Plasma/native")
 
+    # ---- the Store's own line ------------------------------------------------------------------------------------------
+
+    def test_a_new_line_is_in_index3_and_no_package_changes(self):
+        tree = self.tree()
+        out = self.built(tree)
+        before = {name: read(os.path.join(out, name)) for name in os.listdir(out)}
+        tree.write("words.json", json.dumps({"snake": "A snake hunts apples.", "prayer": "Aarti words, on time."}))
+        self.built(tree)
+        for name, body in before.items():
+            if name != "index3.json":
+                self.assertEqual(body, read(os.path.join(out, name)), name)
+        was, now = json.loads(before["index3.json"]), self.index(out)
+        self.assertEqual({"snake": "A snake hunts apples.", "prayer": "Aarti words, on time."}, {r["id"]: r.pop("about") for r in now["apps"]})
+        self.assertEqual(was, now)   # "description" too, which boards hold to the package's
+        self.assertEqual(1, len(native.board_check3(out, self.board())))
+
+    def test_a_line_may_wait_with_a_held_look(self):
+        tree = self.tree(man={})
+        tree.app(build.THEMES, "Neon glow", {
+            "format": 4, "id": "neon-glow", "name": "Neon glow", "version": "1.0.0", "by": "mooboard", "description": "A look.",
+            "category": build.THEMES, "runtime": "native1", "arch": "esp32s3", "minFirmware": "0.5.0", "boards": ["s3"]}, {})
+        tree.write("Music Themes/Neon glow/native.json", '{"source": "native-apps/neon-glow", "held": true}')
+        tree.write("words.json", json.dumps({"neon-glow": "Words in neon."}))
+        self.assertNotIn("neon-glow", [r["id"] for r in self.index(self.built(tree))["apps"]])
+
+    def test_the_lines_are_short_and_for_apps_that_are_here(self):
+        for words, why in (({"nope": "A line."}, "nope is no app here"), ({"snake": "x" * 81}, "1 to 80"), ({"snake": ""}, "1 to 80"),
+                           ([], "no app here")):
+            tree = self.tree()
+            tree.write("words.json", json.dumps(words))
+            self.refused(tree, why)
+        tree = self.tree()
+        tree.write("words.json", json.dumps({"snake": snake()["description"]}))
+        self.assertNotIn("about", self.row(self.built(tree)))   # the same line is not said twice
+
     # ---- signed, and checked as a board reads it ---------------------------------------------------------------------
 
     def test_index3_is_signed_by_the_catalog_key(self):
@@ -587,6 +625,65 @@ class Index3Test(NativeCase):
         with self.assertRaises(native.Refused) as caught:
             native.board_check3(out, self.board())
         self.assertIn("not the apps index2.json has", str(caught.exception))
+
+
+class NewAppTest(NativeCase):
+    """an app or a scene that was never built in, for boards from 0.5.1 on"""
+    BASE = "Ambiance/Koi Pond/"
+    FISH = {"key": "fish", "type": "choice", "label": "Fish", "default": "Some", "options": ["A few", "Some", "Many"]}
+    PLAY = {"key": "play", "type": "send", "label": "Play"}
+
+    def scene(self, minor=4, **changes):
+        man = dict({"format": 4, "id": "koi-pond", "name": "Koi Pond", "version": "1.0.0", "by": "mooboard",
+                    "description": "Big koi.", "category": "Ambiance", "runtime": "native1", "arch": "esp32s3",
+                    "minFirmware": "0.5.1", "boards": ["s3"], "settings": [self.FISH]}, **changes)
+        man = {k: v for k, v in man.items() if v is not None}
+        tree = Tree(self)
+        tree.app(man["category"], man["name"], man, {})
+        tree.write("%s/%s/app.mbnp" % (man["category"], man["name"]), code(self.key, app_id=man["id"], minor=minor))
+        return tree
+
+    def radio(self, **changes):
+        return self.scene(**dict(dict(id="radio", name="Radio", category="Lifestyle", minor=7, requires=["speaker"],
+                                      input=["keys"], controls=[self.PLAY]), **changes))
+
+    def lists(self, out):
+        return [json.loads(read(os.path.join(out, "index%s.json" % n))) for n in ("", "2", "3")]
+
+    def test_index3_alone_lists_it(self):
+        for tree, app_id, sdk in ((self.scene(), "koi-pond", "1.4"), (self.scene(minor=6), "koi-pond", "1.6"),
+                                  (self.radio(), "radio", "1.7")):
+            out = self.built(tree)
+            one, two, three = self.lists(out)
+            self.assertFalse([r for r in one["apps"] + two["apps"] if r["id"] == app_id])
+            row = next(r for r in three["apps"] if r["id"] == app_id)
+            self.assertEqual(("native1", "native1", "0.5.1", None), (row["uses"], row["runtime"], row["minFirmware"], row.get("moved")))
+            self.assertEqual(["speaker"] if app_id == "radio" else None, row.get("requires"))
+            with zipfile.ZipFile(os.path.join(out, row["file"])) as z:
+                man = json.loads(z.read("mooboard.json"))
+            self.assertEqual((sdk, [self.FISH]), (man["sdk"], man["settings"]))
+            passed = native.board_check3(out, native.Board("0.5.1", trust=[self.xy]), order=build.order)
+            self.assertIn("%s 1.0.0" % app_id, " ".join(passed))
+            with self.assertRaisesRegex(native.Refused, "needs firmware 0.5.1"):
+                native.board_check3(out, native.Board("0.5.0", trust=[self.xy]), order=build.order)
+
+    def test_the_older_lists_are_the_same_without_it(self):
+        with_it, without = self.built(self.scene()), self.built(Tree(self))
+        for name in ("index.json", "index2.json", "icons2.bin"):
+            self.assertEqual(read(os.path.join(without, name)), read(os.path.join(with_it, name)), name)
+
+    def test_what_is_refused(self):
+        for tree, words in ((self.scene(minor=8), "needs sdk 1.8"), (self.scene(minFirmware="0.5.0"), "needs minFirmware 0.5.1"),
+                            (self.scene(id="dune"), "was built in"), (self.scene(controls=[self.PLAY]), "settings alone"),
+                            (self.scene(requires=["speaker"]), "settings alone"),
+                            (self.radio(requires=["horn"]), "requires must be"), (self.radio(input=["wheel"]), "input must be"),
+                            (self.radio(controls=[dict(self.PLAY, arg=1)]), "only its own fields"),
+                            (self.scene(minor=6, settings=None, minFirmware="0.5.0", category="Lifestyle"), "sdk 1.6 needs minFirmware 0.5.1")):
+            self.refused(tree, words)
+
+    def test_an_app_built_in_once_has_no_send(self):
+        with self.assertRaisesRegex(build.Refused, "button, stepper, readout or list"):
+            build.check_controls([self.PLAY], [], "here")
 
 
 if __name__ == "__main__":

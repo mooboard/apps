@@ -2,12 +2,38 @@
   "format": 2,
   "id": "night-train",
   "name": "Night Train",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "by": "mooboard",
   "description": "A toy train carries the time through the hills.",
   "category": "Clock Faces",
   "uses": "face",
-  "minFirmware": "0.5.0-alpha.3",
+  "minFirmware": "0.5.1",
+  "settings": [
+    {
+      "key": "season",
+      "type": "choice",
+      "label": "Season",
+      "default": "Summer",
+      "options": [
+        "Summer",
+        "Autumn",
+        "Winter",
+        "Spring"
+      ]
+    },
+    {
+      "key": "sky",
+      "type": "choice",
+      "label": "Sky",
+      "default": "By the sun",
+      "options": [
+        "By the sun",
+        "Day",
+        "Sunset",
+        "Night"
+      ]
+    }
+  ],
   "spots": [
     {
       "key": "topRight",
@@ -19,5 +45,8 @@
       ],
       "dark": true
     }
+  ],
+  "takes": [
+    "seconds"
   ]
 }
