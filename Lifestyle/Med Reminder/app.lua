@@ -1,6 +1,6 @@
 -- the day's doses at their times + when one is due the bottle opens and a pill hops out until you say you took it +
 -- a capsule a dose, in color once taken, and the count starts over each day + it pops up when a dose is due, and again
--- every half hour until you take it + nothing leaves the board
+-- every half hour that day until you take it, but never in the board's sleep hours + nothing leaves the board
 local DOSES = {["Once a day"] = {0}, ["Twice a day"] = {0, 12}, ["Three times"] = {0, 6, 12}}
 local AGAIN = 30 * 60   -- seconds between pop-ups while a dose waits
 local FIRST = {["6 am"] = 6, ["7 am"] = 7, ["8 am"] = 8, ["9 am"] = 9, ["10 am"] = 10}

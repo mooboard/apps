@@ -4,7 +4,7 @@
   "name": "Med Reminder",
   "version": "1.1.0",
   "by": "mooboard",
-  "description": "Your daily doses at their times, with a reminder that pops up until you take them.",
+  "description": "Pops up when a dose is due, then every half hour that day until you mark it taken. It stays quiet in your sleep hours.",
   "category": "Lifestyle",
   "runtime": "lua54",
   "minFirmware": "0.4.1",
