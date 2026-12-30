@@ -1,12 +1,12 @@
--- breathe in, hold, breathe out, and hold, a few seconds each + a dot walks the square's sides, one side a phase, and
--- the square fills as you breathe in and empties as you breathe out + nothing leaves the board
+-- breathe in, hold, breathe out, and hold, a few seconds each + the square opens as you breathe in and closes as you
+-- breathe out, and a dot walks the big square's sides, one side a phase + nothing leaves the board
 local PATTERNS = {   -- each phase: its name, seconds, and the stretch of the square's sides it walks
   ["Box 4-4-4-4"] = {{"in", 4, 0, 1}, {"hold", 4, 1, 2}, {"out", 4, 2, 3}, {"rest", 4, 3, 4}},
   ["Relax 4-7-8"] = {{"in", 4, 0, 1}, {"hold", 7, 1, 2}, {"out", 8, 2, 4}},
   ["Even 5-5"] = {{"in", 5, 0, 2}, {"out", 5, 2, 4}},
 }
 local WORDS = {["in"] = "BREATHE IN", hold = "HOLD", out = "BREATHE OUT", rest = "HOLD"}
-local X0, Y0, L = 5, 5, 21   -- the square's top left corner and its side, corner to corner
+local X0, Y0, L = 4, 2, 27   -- the square's top left corner and its side, corner to corner
 local t0, mono = nil, 0
 
 local function rgb(hex)
@@ -14,7 +14,7 @@ local function rgb(hex)
 end
 
 local function shade(r, g, b, k)
-  return string.format("#%02x%02x%02x", math.floor(r * k), math.floor(g * k), math.floor(b * k))
+  return (math.floor(r * k) << 16) | (math.floor(g * k) << 8) | math.floor(b * k)
 end
 
 local function at(p)
@@ -38,6 +38,10 @@ local function where(ms, phases)
   return phases[1], 0
 end
 
+local function ease(u)
+  return u * u * (3 - 2 * u)
+end
+
 return {
   input = function()
     if input.control == "restart" then t0 = mono end
@@ -57,13 +61,16 @@ return {
 
     local k = ctx.night and 0.45 or 1
     local r, g, b = rgb(settings.color or "#77EDD7")
-    local fill = ph[1] == "in" and u or ph[1] == "hold" and 1 or ph[1] == "out" and 1 - u or 0
-    -- the square, dim, and the lungs filling it from the bottom
-    screen.rect(X0, Y0, L + 1, L + 1, shade(r, g, b, 0.22 * k), false)
-    local rows = math.floor(fill * (L - 3) + 0.5)
-    if rows > 0 then
-      screen.rect(X0 + 2, Y0 + L - 1 - rows, L - 3, rows, shade(r, g, b, (0.2 + 0.25 * fill) * k), true)
-      screen.rect(X0 + 2, Y0 + L - 1 - rows, L - 3, 1, shade(r, g, b, 0.7 * k), true)
+    local open = ph[1] == "in" and ease(u) or ph[1] == "hold" and 1 or ph[1] == "out" and 1 - ease(u) or 0
+    -- the big square's sides, dim
+    screen.rect(X0, Y0, L + 1, L + 1, shade(r, g, b, 0.16 * k), false)
+    -- the breath: a square that opens from the middle, soft at its rim and bright at its heart
+    local most = 1 + math.floor(open * 10 + 0.5)
+    local glow = ph[1] == "hold" and 0.06 * math.sin(ms / 400) or 0
+    for ring = most, 1, -1 do
+      local part = 1 - (ring - 1) / most
+      local x, y = X0 + 14 - ring, Y0 + 14 - ring
+      screen.rect(x, y, ring * 2, ring * 2, shade(r, g, b, math.min(0.95, 0.24 + 0.62 * part * part + glow) * k), true)
     end
     -- this phase's walk so far, bright, and the dot at its head
     local p0, p1 = ph[3], ph[3] + (ph[4] - ph[3]) * u
@@ -75,8 +82,12 @@ return {
     end
     local x, y = at(p1)
     screen.rect(x - 1, y - 1, 3, 3, shade(255, 255, 255, 0.9 * k), true)
-    -- the words and the count
-    screen.text(WORDS[ph[1]], 36, 13, 9, shade(r, g, b, k))
-    screen.text(tostring(state.left), 36, 28, 13, shade(255, 255, 255, 0.85 * k))
+    -- the words and the count, with a dot for each second left
+    screen.text(WORDS[ph[1]], 38, 13, 9, shade(r, g, b, k))
+    screen.text(tostring(state.left), 38, 28, 13, shade(255, 255, 255, 0.9 * k))
+    for i = 1, ph[2] do
+      local on = i <= state.left
+      screen.rect(53 + (i - 1) * 8, 22, 4, 4, shade(r, g, b, (on and 0.8 or 0.14) * k), true)
+    end
   end
 }

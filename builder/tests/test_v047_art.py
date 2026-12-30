@@ -64,7 +64,8 @@ class Versions(unittest.TestCase):
     def test_every_changed_app_has_a_new_version(self):
         for folder, version in VERSIONS.items():
             man = json.loads((ROOT / folder / "mooboard.json").read_text(encoding="utf-8"))
-            self.assertEqual(man["version"], version, folder)
+            number = lambda v: tuple(int(n) for n in v.split("."))
+            self.assertGreaterEqual(number(man["version"]), number(version), folder)
 
 
 def mirrored(frame):

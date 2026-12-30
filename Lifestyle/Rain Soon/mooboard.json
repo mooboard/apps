@@ -2,7 +2,7 @@
   "format": 3,
   "id": "rain-soon",
   "name": "Rain Soon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "by": "mooboard",
   "description": "A heads-up when rain or snow starts within the hour. Quiet otherwise.",
   "category": "Lifestyle",

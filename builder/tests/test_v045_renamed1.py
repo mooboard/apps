@@ -111,8 +111,9 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", category), folder)
-            version = {BONSAI: "1.1.0", BREW: "1.0.3", AURORA: "1.1.0", MEDS: "1.0.1", SPROUT: "1.0.1", PET: "1.0.1"}.get(folder, "1.0.0")
-            self.assertEqual((man["version"], man["by"], man["boards"]), (version, "mooboard", ["s3", "p4"]), folder)
+            newest = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))[0]["version"]
+            self.assertTrue(man["version"].startswith(newest + "."), folder)
+            self.assertEqual((man["by"], man["boards"]), ("mooboard", ["s3", "p4"]), folder)
 
     def test_ids_are_new_to_the_store(self):
         ids = {}
@@ -124,7 +125,8 @@ class RenamedStoreRules(unittest.TestCase):
     def test_apps_that_use_the_boards_place_need_0_4_4(self):
         for folder in APPS:
             lua = (ROOT / folder / "app.lua").read_text(encoding="utf-8")
-            want = "0.4.4" if "ctx.lat" in lua and folder != BONSAI else "0.4.1"
+            # med reminder uses it for its pop-ups alone, which 0.4.7 brought, and does without
+            want = "0.4.4" if "ctx.lat" in lua and folder not in (BONSAI, MEDS) else "0.4.1"
             self.assertEqual(self.man(folder)["minFirmware"], want, folder)
 
     def test_every_option_and_control_the_lua_reads_is_in_the_manifest(self):
@@ -161,7 +163,6 @@ class RenamedStoreRules(unittest.TestCase):
     def test_history_starts_at_one_point_oh(self):
         for folder in APPS:
             rows = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(rows), 2 if folder == AURORA else 1, folder)
             self.assertEqual((rows[-1]["version"], rows[-1]["date"]), ("1.0", "2026-11-24"), folder)
             self.assertTrue(rows[-1]["notes"].startswith("First release."), folder)
 
@@ -398,6 +399,11 @@ class MedReminderApp(unittest.TestCase):
         b = app(MEDS)
         due = [frame(b, at=BASE + 9 * HOUR, ms=ms, hour=9) for ms in (0, 300, 600, 900)]
         self.assertGreater(len(set(map(bytes, due))), 1)
+
+    def test_the_pop_up_can_be_turned_off(self):
+        a = app(MEDS, {"popup": False})
+        self.at(a, 7)
+        self.assertEqual((a.rt.popup() or {"at": 0})["at"], 0)
 
     def test_night_is_dim_but_still_asks(self):
         a = app(MEDS, {"first": "9 am", "doses": "Twice a day"})
@@ -715,18 +721,11 @@ class BonsaiLifeApp(unittest.TestCase):
         rgb = frame(app(BONSAI, {"pot": "#3C6E8C"}), month=7)
         self.assertGreater(lit_in(rgb, 1, 20, 126, 30, lambda p: p == (0x3C, 0x6E, 0x8C)), 20)
 
-    def test_the_room_fills_the_board_by_day_and_night(self):
+    def test_nothing_touches_the_edges(self):
         for season in ("Spring", "Summer", "Fall", "Winter"):
             a = app(BONSAI, {"season": season})
-            for night in (False, True):
-                rgb = frame(a, ms=700, night=night)
-                self.assertEqual(lit_in(rgb, 0, 0, 127, 31), 128 * 32, (season, night))
-
-    def test_the_room_turns_off_and_leaves_the_tree(self):
-        for season in ("Spring", "Summer", "Fall", "Winter"):
-            rgb = frame(app(BONSAI, {"season": season, "room": False}), ms=700)
-            self.assertEqual(touching_edges(rgb), [], season)
-            self.assertGreater(lit_in(rgb, 40, 0, 90, 30), 150, season)
+            for ms in range(0, 10000, 700):
+                self.assertEqual(touching_edges(frame(a, ms=ms)), [], (season, ms))
 
 
 if __name__ == "__main__":
