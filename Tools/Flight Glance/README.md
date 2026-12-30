@@ -13,7 +13,7 @@ Turn on Lock on its page to keep it on your board, or let it take turns with you
 - How far, in miles is 5, 15, or 30 around your board.
 - Altitude and speed adds both, taking turns with the plane's type.
 - Planes over the clock shows a plane for a few seconds when it's right overhead, then the clock is back. Each plane shows once, never at night, and never over music, a message, or a game.
-- At most every, in minutes is the least time between two of those.
+- Minutes between planes is the least time between two of those.
 
 Your place is your board's, the one you picked at setup. Set it there if Flight Glance asks where you are.
 

@@ -13,7 +13,7 @@
     {"key": "miles", "type": "choice", "label": "How far, in miles", "default": "15", "options": ["5", "15", "30"]},
     {"key": "detail", "type": "toggle", "label": "Altitude and speed", "default": false},
     {"key": "overhead", "type": "toggle", "label": "Planes over the clock", "default": false},
-    {"key": "every", "type": "choice", "label": "At most every, in minutes", "default": "15", "options": ["5", "15", "30", "60"]}
+    {"key": "every", "type": "choice", "label": "Minutes between planes", "default": "15", "options": ["5", "15", "30", "60"]}
   ],
   "controls": [
     {"key": "now", "type": "readout", "label": "Overhead"}
