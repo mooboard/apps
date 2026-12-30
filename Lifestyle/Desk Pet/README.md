@@ -1,6 +1,6 @@
 # Desk Pet
 
-A tiny pet lives on your board. It wanders, blinks, and stops to look around. After 6 hours it gets hungry and shows you its bowl, and it naps when your board's night begins.
+A tiny pet lives in a room on your board. It wanders, wags its tail, and plays with its ball, and the window shows the time of day. After 6 hours it gets hungry and thinks of its bowl, and it naps on its cushion when your board's night begins.
 
 Nothing leaves your board.
 
