@@ -111,7 +111,7 @@ class RenamedStoreRules(unittest.TestCase):
             category, name = folder.split("/")
             man = self.build.load_app(str(ROOT), category, name)[0]
             self.assertEqual((man["format"], man["runtime"], man["category"]), (3, "lua54", category), folder)
-            version = {BONSAI: "1.0.1", BREW: "1.0.2", AURORA: "1.1.0"}.get(folder, "1.0.0")
+            version = {BONSAI: "1.1.0", BREW: "1.0.2", AURORA: "1.1.0"}.get(folder, "1.0.0")
             self.assertEqual((man["version"], man["by"], man["boards"]), (version, "mooboard", ["s3", "p4"]), folder)
 
     def test_ids_are_new_to_the_store(self):
@@ -715,11 +715,12 @@ class BonsaiLifeApp(unittest.TestCase):
         rgb = frame(app(BONSAI, {"pot": "#3C6E8C"}), month=7)
         self.assertGreater(lit_in(rgb, 1, 20, 126, 30, lambda p: p == (0x3C, 0x6E, 0x8C)), 20)
 
-    def test_nothing_touches_the_edges(self):
+    def test_the_room_fills_the_board_by_day_and_night(self):
         for season in ("Spring", "Summer", "Fall", "Winter"):
             a = app(BONSAI, {"season": season})
-            for ms in range(0, 10000, 700):
-                self.assertEqual(touching_edges(frame(a, ms=ms)), [], (season, ms))
+            for night in (False, True):
+                rgb = frame(a, ms=700, night=night)
+                self.assertEqual(lit_in(rgb, 0, 0, 127, 31), 128 * 32, (season, night))
 
 
 if __name__ == "__main__":
