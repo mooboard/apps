@@ -1,0 +1,20 @@
+{
+  "format": 3,
+  "id": "name-that-tune",
+  "name": "Name That Tune",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Guess the song playing now while its album cover clears piece by piece.",
+  "category": "Games",
+  "runtime": "lua54",
+  "api": 11,
+  "boards": ["s3", "p4"],
+  "settings": [],
+  "controls": [
+    {"key": "reveal", "type": "button", "label": "Reveal"},
+    {"key": "answer", "type": "readout", "label": "This song"},
+    {"key": "round", "type": "readout", "label": "Round"}
+  ],
+  "sources": [],
+  "song": true
+}
