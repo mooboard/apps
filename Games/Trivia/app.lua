@@ -161,7 +161,41 @@ local function people(x, y)
   end
 end
 
+-- what came, made safe to draw: whole numbers in their range, words that fit, and 8 players at most + so nothing the
+-- server sends, or leaves out, can stop the app
+local FAR = 1000000000000000
+local function int(v, least, most, other)
+  if type(v) ~= "number" or v ~= v then return other end
+  return floor(clamp(v, least, most))
+end
+local function words(v, most)
+  local n = type(v) == "string" and utf8.len(v)
+  if not n then return "" end
+  return n > most and v:sub(1, utf8.offset(v, most + 1) - 1) or v
+end
+local function clean(i)
+  local pl, qr, q, r = {}, type(i.qr) == "table" and {} or nil, words(i.q, 61), int(i.r, -1, 4, -1)
+  for k = 1, 8 do
+    local p = i.pl[k]
+    if type(p) == "table" then
+      pl[#pl + 1] = {words(p[1], 12), int(p[2], 0, 7, 0), int(p[3], 0, 9999999, 0), int(p[4], 0, 1, 0), int(p[5], 0, 9999999, 0),
+        int(p[6], 0, 1, 0), int(p[7], 0, FAR, k)}
+    end
+  end
+  for k = 1, 25 do
+    local row = qr and int(i.qr[k], 0, 0x1ffffff)
+    if row then qr[k] = row else qr = nil end
+  end
+  local now = int(i.now, 0, FAR)
+  local a = int(i.a, 0, FAR, now)
+  return {now = now, a = a, e = int(i.e, 0, FAR, a + 20000), p = words(i.p, 12), w = words(i.w, 12), g = int(i.g, 0, FAR), z = int(i.z, 0, 1, 0),
+    n = int(i.n, 0, 999), of = int(i.of, 0, 999), c = words(i.c, 20), x = int(i.x, 0, 1, 0), o = words(i.o, 40), pl = pl, qr = qr,
+    r = r >= 0 and r < 4 and r or nil, q = #q > 0 and utf8.len(q) < 61 and q or nil}
+end
+
 local scenes = {}
+-- everyone left
+local function nobody() center("Trivia", 64, 20, 13, WHITE) end
 
 function scenes.lobby()
   local x = 38
@@ -211,7 +245,7 @@ scenes["next"] = function(t)
     draw(art, 13, floor(6 - slide), 9, c)
     draw(art, 13, floor(109 + slide), 9, c)
   end
-  center(tv.n .. " of " .. tv.of, 128 - x, 27, 6, WHITE)
+  if tv.n and tv.of then center(tv.n .. " of " .. tv.of, 128 - x, 27, 6, WHITE) end
 end
 
 function scenes.ask(t)
@@ -245,6 +279,7 @@ function scenes.ask(t)
 end
 
 function scenes.reveal(t)
+  if not tv.r then return center("Look at your phone", 64, 19, 9, WHITE) end
   local r, got = tv.r + 1, 0
   for _, p in ipairs(tv.pl) do if p[5] > 0 then got = got + 1 end end
   if t < 1750 then
@@ -302,15 +337,15 @@ function scenes.scores(t)
   once("scores", function() sound.play("point") end)
   -- from the order before the question to the one after
   if not told.list then
-    local list = {}
-    for i, p in ipairs(tv.pl) do list[i] = {p = p, was = p[3] - p[5], to = i} end
+    local list, top = {}, 1
+    for i, p in ipairs(tv.pl) do list[i], top = {p = p, was = p[3] - p[5], to = i}, max(top, p[3]) end
     table.sort(list, function(a, b) return a.was > b.was or a.was == b.was and a.p[7] < b.p[7] end)
     for i, e in ipairs(list) do e.from = i end
-    told.list = list
+    told.list, told.top = list, top
   end
-  local list, n = told.list, #told.list
+  local list, n, top = told.list, #told.list, told.top
+  if n == 0 then return nobody() end
   local grow, move = ease((t - 300) / 1100), ease((t - 1600) / 600)
-  local top = max(1, tv.pl[1][3])
   for _, e in ipairs(list) do
     local p, c = e.p, PEOPLE[e.p[2] + 1]
     local lit = shade(WHITE, p[6] == 1 and 1 or 0.45)
@@ -340,7 +375,7 @@ local STEPS = {{43, 16, GOLD}, {1, 12, 0xb8c4d8}, {85, 9, 0xd98a4a}}
 
 function scenes.final(t)
   local first, second = tv.pl[1], tv.pl[2]
-  if not first then return end
+  if not first then return nobody() end
   if not second then t = t + 1700 end
   if t < 1700 then
     once("roll", function() sound.play("phase") end)
@@ -403,15 +438,16 @@ return {
   resume = function() state.paused = false end,
   input = function()
     if input.t == "tv" and type(input.now) == "number" and type(input.pl) == "table" then
-      local fresh = not tv or tv.w ~= input.w
-      if not fresh and input.now < tv.now then return end
+      local new = clean(input)
+      local fresh = not tv or tv.w ~= new.w
+      if not fresh and new.now < tv.now then return end
       -- the one that was least late is the truest clock
-      off = fresh and input.now - mono or max(off, input.now - mono)
-      if fresh or tv.p ~= input.p or tv.n ~= input.n or tv.g ~= input.g then
+      off = fresh and new.now - mono or max(off, new.now - mono)
+      if fresh or tv.p ~= new.p or tv.n ~= new.n or tv.g ~= new.g then
         told, bits = {}, {}
-        if fresh then prev = #input.pl > 0 and input.pl[#input.pl][7] or 0 end
+        if fresh then prev = #new.pl > 0 and new.pl[#new.pl][7] or 0 end
       end
-      tv, heard = input, mono
+      tv, heard = new, mono
     elseif input.connected and input.buttons then
       padAt = mono
     end
