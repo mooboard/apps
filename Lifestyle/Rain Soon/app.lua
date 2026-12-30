@@ -163,7 +163,10 @@ return {
         state.next = snow and "Snowing now" or "Raining now"
         -- the time left takes turns with it, once the forecast shows an end
         local rest = letup(feed.value.minutely_15, now)
-        if rest and (ctx.monoMs // 4000) % 2 == 0 then words = "STOPS IN " .. minutes(rest) .. " MIN" end
+        if rest and (ctx.monoMs // 4000) % 2 == 0 then
+          -- three digits need the shorter word
+          words = (minutes(rest) > 99 and "ENDS IN " or "STOPS IN ") .. minutes(rest) .. " MIN"
+        end
       else
         local n = minutes(wait)
         words = what .. " IN " .. n .. " MIN"
