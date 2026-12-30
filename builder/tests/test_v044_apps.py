@@ -158,6 +158,14 @@ class GithubGridApp(unittest.TestCase):
         rgb = b.rt.frame(host.ctx(ms=0))
         self.assertTrue(any(host.at(rgb, x, y) == (255, 149, 0) for y in range(0, 8) for x in range(60, 127)))
 
+    def test_a_flame_counts_the_days_in_a_row_from_three(self):
+        flame = lambda levels: any(host.at(rgb, x, y) == (255, 90, 31) for rgb in [app(self.F, None, self.feed(levels)).rt.frame(host.ctx(ms=0))]
+                                   for y in range(0, 9) for x in range(48, 90))
+        self.assertTrue(flame("0" * 361 + "1" * 10))
+        self.assertTrue(flame("0" * 361 + "1" * 9 + "0"))   # today is still empty
+        self.assertFalse(flame("0" * 361 + "1" * 8 + "00"))
+        self.assertFalse(flame("0" * 369 + "11"))
+
     def test_today_blinks(self):
         a = app(self.F, {"total": False}, self.feed("1" * 371))
         seen = {host.at(a.rt.frame(host.ctx(ms=ms)), 2 + 52 * 2, 10 + 6 * 3) for ms in (0, 500)}
@@ -593,7 +601,7 @@ class StoreRules(unittest.TestCase):
             category, name = folder.split("/")
             row, icon, body, boards, kind, extra = build.load_app(ROOT, category, name)
             version = {"Lifestyle/Space": "1.3.0", "Lifestyle/Air and UV": "1.3.0", "Tools/Transit": "1.3.0",
-                       "Lifestyle/Nudges": "1.3.0"}.get(folder, "1.0.0")
+                       "Lifestyle/Nudges": "1.3.0", "Tools/GitHub Grid": "1.1.0"}.get(folder, "1.0.0")
             self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", version), folder)
 
     def test_public_text_has_no_em_dash_or_capital_mooboard(self):
