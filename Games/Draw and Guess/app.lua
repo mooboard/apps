@@ -125,8 +125,44 @@ local function sparks()
 end
 local function ink(p) return PEOPLE[p[2] + 1] or WHITE end
 
+-- what came, made safe to draw, as Trivia's: whole numbers in their range, words that fit, and 8 players at most + so
+-- nothing the server sends, or leaves out, can stop the app
+local FAR = 1000000000000000
+local function int(v, least, most, other)
+  if type(v) ~= "number" or v ~= v then return other end
+  return floor(clamp(v, least, most))
+end
+local function words(v, most)
+  local n = type(v) == "string" and utf8.len(v)
+  if not n then return "" end
+  return n > most and v:sub(1, utf8.offset(v, most + 1) - 1) or v
+end
+-- a list of at most so many, each made by one(v, its place), and what that refuses is left out
+local function list(v, most, one)
+  local out = {}
+  if type(v) == "table" then
+    for k = 1, most do
+      local made = v[k] ~= nil and one(v[k], k)
+      if made then out[#out + 1] = made end
+    end
+  end
+  return out
+end
+local function clean(i)
+  local now = int(i.now, 0, FAR)
+  local qr = list(i.qr, 25, function(v) return int(v, 0, 0x1ffffff) end)
+  return {now = now, a = int(i.a, 0, FAR, now), e = int(i.e, 0, FAR), p = words(i.p, 12), w = words(i.w, 12), g = int(i.g, 0, FAR, 0), z = int(i.z, 0, 1, 0),
+    n = int(i.n, 0, 999, 1), of = int(i.of, 0, 999, 1), qr = #qr == 25 and qr or nil,
+    -- name, color, score, id, here, what this turn gave, and how they stand in it
+    pl = list(i.pl, 8, function(p, k)
+      return type(p) == "table" and {words(p[1], 12), int(p[2], 0, 7, 0), int(p[3], 0, 9999999, 0), int(p[4], 0, FAR, k), int(p[5], 0, 1, 0), int(p[6], 0, 9999999, 0), int(p[7], 0, 3, 0)}
+    end)}
+end
+
 local scenes = {}
 local BLURB   -- each game's own name, for the wait
+-- everyone left, or there is nothing to say yet
+local function nobody() center(BLURB, 64, 20, fit(BLURB, 124, {13, 11, 9}), WHITE) end
 
 -- the code to scan and who is here + the same in every party game
 function scenes.lobby()
@@ -163,7 +199,7 @@ local STEPS = {{43, 16, GOLD}, {1, 12, 0xb8c4d8}, {85, 9, 0xd98a4a}}
 -- the winner's moment, Trivia's own + `label` says a score
 local function winner(t, label)
   local first, second = tv.pl[1], tv.pl[2]
-  if not first then return end
+  if not first then return nobody() end
   if t < 1700 then
     once("roll", function() sound.play("phase") end)
     center("The winner is", 64, 14, 9, WHITE)
@@ -214,7 +250,8 @@ local function idle(art)
   center(padAt and mono - padAt < 4000 and "Update the app" or "Start it in the app", 64, 29, 6, SOFT)
 end
 
--- the callbacks every party game has + `tag` is its own word's name, `extra` its own callbacks
+-- the callbacks every party game has + `tag` is its own word's name, `extra` its own callbacks, with fields(from, to) for
+-- what only its pictures have
 local function party(tag, art, extra)
   local app = {}
   function app.start() state.paused = false end
@@ -222,20 +259,22 @@ local function party(tag, art, extra)
   function app.resume() state.paused = false end
   function app.input()
     if input.t == tag and type(input.now) == "number" and type(input.pl) == "table" then
-      local fresh = not tv or tv.w ~= input.w
-      if not fresh and input.now < tv.now then return end
+      local new = clean(input)
+      extra.fields(input, new)
+      local fresh = not tv or tv.w ~= new.w
+      if not fresh and new.now < tv.now then return end
       -- the one that was least late is the truest clock
-      off = fresh and input.now - mono or max(off, input.now - mono)
-      if fresh or tv.p ~= input.p or tv.n ~= input.n or tv.g ~= input.g then
+      off = fresh and new.now - mono or max(off, new.now - mono)
+      if fresh or tv.p ~= new.p or tv.n ~= new.n or tv.g ~= new.g then
         told, bits = {}, {}
         if fresh then
-          prev = #input.pl > 0 and input.pl[#input.pl][4] or 0
-          for _, p in ipairs(input.pl) do prev = max(prev, p[4]) end
+          prev = 0
+          for _, p in ipairs(new.pl) do prev = max(prev, p[4]) end
         end
       end
-      tv, heard = input, mono
+      tv, heard = new, mono
       if extra.word then extra.word(fresh) end
-    elseif input.connected and input.buttons then
+    elseif input.connected and type(input.buttons) == "table" then
       local b, v = input.buttons, 0
       for i, name in ipairs({"up", "down", "left", "right", "a", "b"}) do if b[name] then v = v | (1 << (i - 1)) end end
       if tv and extra.press then
@@ -276,12 +315,19 @@ local COST = {8, 20, 48}
 local A_FRAME = 1500                     -- lights painted a frame, so a long undo takes a few frames and never the budget
 
 local spots, runs, turn, have = {}, {}, nil, 0
-local strokes, work, fresh, art = {}, {}, nil, 0
+local strokes, work, fresh, art = {}, {}, nil, 0   -- art is how many numbers the strokes hold
+local ART_MAX, OP_MAX = 9000, 90         -- the server's own limits, held here too
 -- each row of the drawing as runs of one color, made again only when it changed
-local stale = {}
+local stale, total = {}, 0
 
+-- every light there from the start, so a full drawing takes no more memory than an empty one
+local function dark()
+  local all = {}
+  for i = 1, W * H do all[i] = false end
+  return all
+end
 local function wipe()
-  spots, runs, stale = {}, {}, {}
+  spots, runs, stale, total = dark(), {}, {}, 0
   strokes, work, fresh, art = {}, {}, nil, 0
 end
 
@@ -296,29 +342,29 @@ local function stamp(to, x, y, c, b)
   end
 end
 
+-- a stroke's points are one number each, x and y together, as a full drawing has thousands
 -- what is left to paint: a stroke, the point it is on, and the step along the way there
 local function add(s, k) work[#work + 1] = {s = s, k = k, i = 1} end
 
-local function paint()
-  local left = A_FRAME
+local function paint(left)
   while work[1] and left > 0 do
     local job = work[1]
     local s, k = job.s, job.k
-    local p, to, c = s.p, fresh or spots, s.c < 8 and s.c + 1 or nil
+    local p, to, c = s.p, fresh or spots, s.c < 8 and s.c + 1
     local cost = COST[s.b]
     if k == 1 then
-      stamp(to, p[1], p[2], c, s.b)
-      left, job.k = left - cost, 3
+      stamp(to, p[1] % W, p[1] // W, c, s.b)
+      left, job.k = left - cost, 2
     elseif p[k] then
-      local x0, y0 = p[k - 2], p[k - 1]
-      local dx, dy = p[k] - x0, p[k + 1] - y0
+      local x0, y0 = p[k - 1] % W, p[k - 1] // W
+      local dx, dy = p[k] % W - x0, p[k] // W - y0
       local n = max(abs(dx), abs(dy))
       local i = job.i
       while i <= n and left > 0 do
         stamp(to, x0 + (2 * dx * i + n) // (2 * n), y0 + (2 * dy * i + n) // (2 * n), c, s.b)
         i, left = i + 1, left - cost
       end
-      if i > n then job.k, job.i = k + 2, 1 else job.i = i end
+      if i > n then job.k, job.i = k + 1, 1 else job.i = i end
       left = left - 1
     else
       table.remove(work, 1)
@@ -333,28 +379,38 @@ end
 
 local function take(op)
   local kind = op[1]
+  if kind < 2 then
+    if art + #op > ART_MAX then return end
+    art = art + #op
+  end
   if kind == 0 then
     local s = {c = op[2], b = op[3] + 1, p = {}}
-    for i = 4, #op do s.p[i - 3] = op[i] end
+    for i = 4, #op, 2 do s.p[#s.p + 1] = op[i] + op[i + 1] * W end
     strokes[#strokes + 1] = s
     add(s, 1)
   elseif kind == 1 and #strokes > 0 then
     local s = strokes[#strokes]
     local k = #s.p + 1
-    for i = 2, #op do s.p[k + i - 2] = op[i] end
+    for i = 2, #op, 2 do s.p[#s.p + 1] = op[i] + op[i + 1] * W end
     add(s, k)
   elseif kind == 2 then
-    table.remove(strokes)
-    work, fresh = {}, {}
+    local gone = table.remove(strokes)
+    if gone then art = max(0, art - 2 * #gone.p) end
+    work, fresh = {}, dark()
     for _, s in ipairs(strokes) do add(s, 1) end
   elseif kind == 3 then
     wipe()
   end
 end
 
-local function canvas(t, dim)
-  paint()
-  local quota = 12   -- rows made again a frame
+-- a frame has 40000 instructions for all of it: a run takes about 16, a row made again about 1400, and a light painted
+-- about 8 + so a busier picture is painted slower, and past the most runs, which only noise has, the last rows stay dark
+local RUNS_MAX = 1500
+local dims = {}
+local function canvas(dim)
+  local spare = 30000 - 16 * min(total, RUNS_MAX)
+  local quota = clamp(spare // 2800, 2, 10)
+  paint(clamp((spare - quota * 1400) // 8, 150, A_FRAME))
   for y = 0, H - 1 do
     if stale[y] and quota > 0 and not (fresh and work[1]) then
       stale[y], quota = nil, quota - 1
@@ -364,15 +420,31 @@ local function canvas(t, dim)
         if c then
           local e = x
           while e + 1 < W and spots[at + e + 1] == c do e = e + 1 end
-          row[#row + 1] = {x, e - x + 1, INKS[c]}
+          row[#row + 1] = x | (e - x + 1) << 8 | c << 16   -- from, how many, and the ink, in one number
           x = e
         end
         x = x + 1
       end
+      total = total + #row - (runs[y] and #runs[y] or 0)
       runs[y] = row
     end
+  end
+  local inks = INKS
+  if dim then
+    if dims[1] == nil then for i, c in ipairs(INKS) do dims[i] = shade(c, dim) end end
+    inks = dims
+  end
+  local left, rect = RUNS_MAX, screen.rect
+  for y = 0, H - 1 do
     local row = runs[y]
-    if row then for _, r in ipairs(row) do screen.rect(r[1], y, r[2], 1, dim and shade(r[3], dim) or r[3]) end end
+    if row then
+      left = left - #row
+      if left < 0 then return end
+      for k = 1, #row do
+        local r = row[k]
+        rect(r & 255, y, r >> 8 & 255, 1, inks[r >> 16])
+      end
+    end
   end
 end
 
@@ -391,7 +463,7 @@ end
 local PENCIL = {3, 7, 14, 28, 56, 112, 96}
 
 function scenes.pick(t)
-  if not tv.by then return end
+  if not tv.by then return nobody() end
   local c = PEOPLE[tv.by[2] + 1]
   once("pick", function() sound.play("step") end)
   local x = 64 + 100 * (1 - ease(t / 320))
@@ -405,7 +477,7 @@ end
 function scenes.draw()
   canvas()
   screen.rect(97, 0, 1, 32, 0x1b2333)
-  local left = clamp(tv.e - (tv.z == 1 and tv.now or mono + off), 0, 60000)
+  local left = clamp((tv.e or tv.a + 60000) - (tv.z == 1 and tv.now or mono + off), 0, 60000)
   local secs = math.ceil(left / 1000)
   local c = secs <= 10 and 0xff3d7f or secs <= 20 and GOLD or 0x2ee6b0
   -- who got it says so over the seconds
@@ -444,7 +516,7 @@ function scenes.reveal(t)
   end)
   if t < 3400 then
     local u = ease((t - 700) / 300)
-    canvas(nil, 0.22)
+    canvas(0.22)
     local l = lines(tv.o, 124, 13) or lines(tv.o, 124, 11) or {tv.o}
     local z = wide(l[1], 13) <= 124 and (not l[2] or wide(l[2], 13) <= 124) and 13 or fit(tv.o, 124, {11, 9, 8})
     if l[2] then
@@ -473,18 +545,17 @@ end
 
 -- bars that grow by what the turn gave, and names that trade places
 function scenes.scores(t)
-  if not tv.pl[1] then return end   -- everyone left
   once("scores", function() sound.play("point") end)
   if not told.list then
-    local list = {}
-    for i, p in ipairs(tv.pl) do list[i] = {p = p, was = p[3] - p[6], to = i} end
+    local list, top = {}, 1
+    for i, p in ipairs(tv.pl) do list[i], top = {p = p, was = p[3] - p[6], to = i}, max(top, p[3]) end
     table.sort(list, function(a, b) return a.was > b.was or a.was == b.was and a.p[4] < b.p[4] end)
     for i, e in ipairs(list) do e.from = i end
-    told.list = list
+    told.list, told.top = list, top
   end
-  local list, n = told.list, #told.list
+  local list, n, top = told.list, #told.list, told.top
+  if n == 0 then return nobody() end
   local grow, move = ease((t - 200) / 900), ease((t - 1300) / 600)
-  local top = max(1, tv.pl[1][3])
   for _, e in ipairs(list) do
     local p, c = e.p, ink(e.p)
     local lit = shade(WHITE, p[5] == 1 and 1 or 0.45)
@@ -519,6 +590,22 @@ return party("dg", function()
     end
   end
 end, {
+  fields = function(from, to)
+    to.d, to.k, to.o = int(from.d, 0, FAR, 0), int(from.k, 0, FAR, 0), words(from.o, 40)
+    to.by = type(from.by) == "table" and {words(from.by[1], 12), int(from.by[2], 0, 7, 0)} or nil
+    -- an op that isn't one keeps its place in the count, and paints nothing
+    to.i = type(from.i) == "table" and list(from.i, 700, function(op)
+      local kind = type(op) == "table" and int(op[1], 0, 9)
+      local n = kind and #op or 0
+      if kind == 2 or kind == 3 then return {kind} end
+      local at = kind == 0 and 4 or 2
+      if not kind or kind > 1 or n > OP_MAX or n < at + 1 or (n - at) % 2 == 0 then return {9} end
+      local made = {kind}
+      if kind == 0 then made[2], made[3] = int(op[2], 0, 8, 0), int(op[3], 0, 2, 0) end
+      for k = at, n do made[k] = int(op[k], 0, (k - at) % 2 == 0 and W - 1 or H - 1, 0) end
+      return made
+    end) or nil
+  end,
   word = function(new)
     if tv.p == "lobby" then turn = nil return end
     if tv.d ~= turn or new then
