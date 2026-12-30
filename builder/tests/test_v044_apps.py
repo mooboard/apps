@@ -166,6 +166,15 @@ class GithubGridApp(unittest.TestCase):
         self.assertFalse(flame("0" * 361 + "1" * 8 + "00"))
         self.assertFalse(flame("0" * 369 + "11"))
 
+    def test_the_flame_keeps_clear_of_the_total(self):
+        orange = lambda rgb: [x for y in range(0, 9) for x in range(128) if host.at(rgb, x, y)[2] < 60 < 150 < host.at(rgb, x, y)[0]]
+        days = "0" * 200 + "1" * 171
+        for name, total, shown in (("octocat", 10450, True), ("abcdefghijkl", 10450, False), ("abcdefghijkl", 1234, False),
+                                   ("abcdefghijklmn", None, True)):
+            settings = {"user": name, "total": total is not None}
+            xs = orange(app(self.F, settings, self.feed(days, total or 5)).rt.frame(host.ctx(ms=0)))
+            self.assertEqual(bool(xs), shown, name)
+
     def test_today_blinks(self):
         a = app(self.F, {"total": False}, self.feed("1" * 371))
         seen = {host.at(a.rt.frame(host.ctx(ms=ms)), 2 + 52 * 2, 10 + 6 * 3) for ms in (0, 500)}

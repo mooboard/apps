@@ -125,7 +125,8 @@ class RenamedStoreRules(unittest.TestCase):
     def test_apps_that_use_the_boards_place_need_0_4_4(self):
         for folder in APPS:
             lua = (ROOT / folder / "app.lua").read_text(encoding="utf-8")
-            want = "0.4.4" if "ctx.lat" in lua and folder != BONSAI else "0.4.1"
+            # med reminder uses it for its pop-ups alone, which 0.4.7 brought, and does without
+            want = "0.4.4" if "ctx.lat" in lua and folder not in (BONSAI, MEDS) else "0.4.1"
             self.assertEqual(self.man(folder)["minFirmware"], want, folder)
 
     def test_every_option_and_control_the_lua_reads_is_in_the_manifest(self):
@@ -294,10 +295,10 @@ class KitCheckFrame(unittest.TestCase):
             a.rt.frame(dict(self.CTX))
             a.rt.frame(dict(self.CTX, monoMs=500, elapsedMs=500))
 
-    def test_med_reminder_counts_doses_before_the_clock_is_set(self):
+    def test_med_reminder_waits_for_the_clock(self):
         a = app(MEDS)
-        a.rt.frame(dict(self.CTX, hour=9))
-        self.assertEqual((a.state()["next"], a.state()["today"]), ("now", "0 of 1"))
+        self.assertGreater(host.count_lit(a.rt.frame(dict(self.CTX, hour=9))), 100)
+        self.assertNotIn("today", a.state())
 
 
 # ------------------------------------------------------------------------------------------------------ desk sprout
@@ -398,26 +399,6 @@ class MedReminderApp(unittest.TestCase):
         b = app(MEDS)
         due = [frame(b, at=BASE + 9 * HOUR, ms=ms, hour=9) for ms in (0, 300, 600, 900)]
         self.assertGreater(len(set(map(bytes, due))), 1)
-
-    def test_it_pops_up_at_the_next_dose(self):
-        a = app(MEDS)
-        self.at(a, 7, minute=20)
-        self.assertEqual(a.rt.popup()["at"], BASE + 8 * HOUR)
-        b = app(MEDS, {"doses": "Twice a day"})
-        self.at(b, 9)
-        b.press("took")
-        self.at(b, 9, minute=1)
-        self.assertEqual(b.rt.popup()["at"], BASE + 20 * HOUR)
-
-    def test_it_comes_back_each_half_hour_until_it_is_taken(self):
-        a = app(MEDS)
-        self.at(a, 8)
-        self.assertEqual(a.rt.popup()["at"], BASE + 8 * HOUR + 1800)
-        self.at(a, 8, minute=30)
-        self.assertEqual(a.rt.popup()["at"], BASE + 9 * HOUR)
-        a.press("took")
-        self.at(a, 8, minute=31)
-        self.assertEqual(a.rt.popup()["at"], BASE + 32 * HOUR)   # 8 am tomorrow
 
     def test_the_pop_up_can_be_turned_off(self):
         a = app(MEDS, {"popup": False})

@@ -140,6 +140,11 @@ class RainSoonApp(unittest.TestCase):
         self.assertLess(tall(0.2), tall(0.6))
         self.assertLess(tall(0.6), tall(1.5))
 
+    def test_a_long_rain_fits_the_board(self):
+        a = rain_app(forecast([0.5] * 7 + [0.0]))
+        for ms in range(0, 4000, 500):
+            self.assertEqual(touching_edges(frame(a, ms=ms)), [], ms)
+
     def test_rain_falling_now_says_when_it_stops(self):
         words = lambda feed, ms: frame(rain_app(feed), ms=ms)
         ending, going = forecast([0.2, 0.4, 0.3] + [0.0] * 5), forecast([0.5] * 8)

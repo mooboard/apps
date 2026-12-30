@@ -265,7 +265,7 @@ class NudgesStoreRules(unittest.TestCase):
 
     def test_the_store_builds_it_at_one_point_three(self):
         row, icon, body, boards, kind, extra = self.build.load_app(ROOT, "Lifestyle", "Nudges")
-        self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", "1.3.0"))
+        self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", "1.3.1"))
         self.assertEqual(manifest()["minFirmware"], "0.4.1")   # older boards keep it
         self.assertEqual(manifest()["sources"], [])
 
