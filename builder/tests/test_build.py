@@ -1201,6 +1201,9 @@ class Lights(unittest.TestCase):
                 continue
             man = json.loads(read(path))
             with self.subTest(folder=folder):
+                if man.get("runtime") == "lua54":   # its program cues the lights
+                    self.assertNotIn("lights", man)
+                    continue
                 if man["uses"] == "life":
                     self.assertNotIn("lights", man)
                     continue

@@ -7,7 +7,7 @@
   "description": "Guess the song playing now while its album cover clears piece by piece.",
   "category": "Games",
   "runtime": "lua54",
-  "api": 11,
+  "minFirmware": "0.5.1",
   "boards": ["s3", "p4"],
   "settings": [],
   "controls": [

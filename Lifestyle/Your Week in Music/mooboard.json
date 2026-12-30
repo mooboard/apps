@@ -7,7 +7,7 @@
   "description": "A weekly look back at your listening minutes, top songs, and top artist.",
   "category": "Lifestyle",
   "runtime": "lua54",
-  "api": 11,
+  "minFirmware": "0.5.1",
   "boards": ["s3", "p4"],
   "settings": [
     {"key": "count", "type": "toggle", "label": "Count my music", "default": false}
