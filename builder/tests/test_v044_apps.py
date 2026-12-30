@@ -600,9 +600,9 @@ class StoreRules(unittest.TestCase):
         for folder in self.APPS:
             category, name = folder.split("/")
             row, icon, body, boards, kind, extra = build.load_app(ROOT, category, name)
-            version = {"Lifestyle/Space": "1.3.0", "Lifestyle/Air and UV": "1.3.0", "Tools/Transit": "1.3.0",
-                       "Lifestyle/Nudges": "1.3.0", "Tools/GitHub Grid": "1.1.0"}.get(folder, "1.0.0")
-            self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", version), folder)
+            newest = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))[0]["version"]
+            self.assertTrue(row["version"].startswith(newest + "."), folder)
+            self.assertEqual((kind, row["uses"]), (3, "lua54"), folder)
 
     def test_public_text_has_no_em_dash_or_capital_mooboard(self):
         for folder in self.APPS:

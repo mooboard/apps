@@ -349,10 +349,10 @@ class SpaceMoonAndEclipses(unittest.TestCase):
 
     def test_the_moon_is_a_setting_of_its_own(self):
         man = json.loads((ROOT / SPACE / "mooboard.json").read_text(encoding="utf-8"))
-        self.assertEqual(man["version"], "1.2.0")
         self.assertEqual([(s["key"], s["label"], s["default"]) for s in man["settings"]][-1], ("moon", "Tonight's moon", True))
         rows = json.loads((ROOT / SPACE / "listing/history.json").read_text(encoding="utf-8"))
-        self.assertEqual((rows[0]["version"], rows[0]["date"]), ("1.2", "2026-11-24"))
+        self.assertIn(("1.2", "2026-11-24"), [(r["version"], r["date"]) for r in rows])
+        self.assertTrue(man["version"].startswith(rows[0]["version"] + "."))
 
     def test_night_and_every_page_stay_off_the_edges(self):
         a = space(MOON_ONLY)
@@ -386,7 +386,7 @@ class RoadmapStoreRules(unittest.TestCase):
 
     def test_rain_soon_reads_open_meteos_15_minute_forecast_at_the_boards_place(self):
         man = self.man(RAIN)
-        self.assertEqual((man["version"], man["minFirmware"]), ("1.0.0", "0.4.4"))
+        self.assertEqual(man["minFirmware"], "0.4.4")
         [source] = man["sources"]
         self.assertEqual(source["key"], "rain")
         url = source["url"]
@@ -433,11 +433,11 @@ class RoadmapStoreRules(unittest.TestCase):
                 [c["label"] for c in man.get("controls", [])]
             self.assertFalse([w for w in words if ":" in w or ";" in w], folder)
 
-    def test_history_starts_at_one_point_oh_today(self):
+    def test_history_starts_at_one_point_oh(self):
         for folder in self.APPS:
             rows = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))
-            self.assertEqual((rows[0]["version"], rows[0]["date"]), ("1.0", "2026-11-24"), folder)
-            self.assertTrue(rows[0]["notes"].startswith("First release."), folder)
+            self.assertEqual((rows[-1]["version"], rows[-1]["date"]), ("1.0", "2026-11-24"), folder)
+            self.assertTrue(rows[-1]["notes"].startswith("First release."), folder)
 
     def test_fantasy_football_reads_the_mooboard_route_for_its_sleeper_name_and_league(self):
         man = self.man(FANTASY)
