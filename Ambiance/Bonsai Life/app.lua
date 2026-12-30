@@ -1,7 +1,7 @@
 -- a bonsai on a shelf by a wide window, with the season outside: blossoms and petals in spring, deep green in summer,
 -- red hills and falling leaves in fall, and snow on bare branches in winter + a scroll, a paper lantern that warms the
 -- room at night, and tea that steams + the season follows the date (flipped south of the equator) or the one you pick
--- + nothing leaves the board
+-- + with the room off, the tree alone on black + nothing leaves the board
 local SEASONS = {["Spring"] = "spring", ["Summer"] = "summer", ["Fall"] = "fall", ["Winter"] = "winter"}
 local BY_MONTH = {"winter", "winter", "spring", "spring", "spring", "summer", "summer", "summer", "fall", "fall", "fall",
                   "winter"}
@@ -10,7 +10,7 @@ local LOOK = {
   spring = {0x5A9CD8, 0xF4D4DC, 0x9CB4C0, 0x74A878, {0x1C5C30, 0x338C44, 0x62B858, 0xFFA0C8, 0xFFD8E8}, 0xFFB0D0},
   summer = {0x2C80D0, 0xA4DCEC, 0x5C98A8, 0x2F8458, {0x0C4A28, 0x1C7838, 0x38A848, 0x74D05C, 0xB4EC78}, 0x74D05C},
   fall = {0xB06848, 0xFFD090, 0xB87058, 0x944030, {0x74200C, 0xB43C14, 0xEC6C1C, 0xFF9C34, 0xFFD064}, 0xFF9C34},
-  winter = {0x6C88AC, 0xD8E4F0, 0xA8BCD4, 0xE4ECF8, {0x9CB0CC, 0xC4D4E8, 0xE8F0FC, 0xFFFFFF, 0xFFFFFF}, 0xF0F6FF},
+  winter = {0x6C88AC, 0xD8E4F0, 0xA8BCD4, 0xC8D4E8, {0x9CB0CC, 0xC4D4E8, 0xE8F0FC, 0xFFFFFF, 0xFFFFFF}, 0xF0F6FF},
 }
 local PADS = {{48, 14, 9, 3}, {82, 11, 9, 3}, {67, 6, 9, 3}, {56, 10, 6, 2}, {76, 15, 5, 1}}   -- center, half sizes
 local TWIGS = {{61, 18, 49, 15}, {65, 14, 81, 11}, {66, 13, 67, 7}, {62, 16, 56, 10}, {68, 14, 76, 15}}
@@ -54,7 +54,7 @@ local function hills(x, near)
 end
 
 local kept, art   -- the colors of the season, the hour, and the pot
-local function paint(season, night, pot)
+local function paint(season, night, pot, room)
   local look, a = LOOK[season], {}
   local dusk = night and 0.86 or 0
   a.sky = {}
@@ -63,6 +63,7 @@ local function paint(season, night, pot)
     local day = mix(look[1], look[2], math.min(1, d * d))
     a.sky[y] = night and mix(0x050A24, 0x1C2A58, math.min(1, d)) or day
   end
+  a.back = room and a.sky or {}
   a.far, a.near = mix(look[3], 0x101C40, dusk), mix(look[4], 0x0A1430, dusk * 0.95)
   a.lip = mix(a.near, night and 0x8090C0 or 0xFFFFFF, 0.22)
   a.leaf = {}
@@ -146,7 +147,7 @@ local function fallers(ms, count, color, speed, drift, a)
     local t = ((ms + hash(i * 7) % period) % period) / period
     local x = LEFT + (hash(i * 13) % 76 + math.floor(drift * t * 26 + math.sin(t * 9 + i) * 2.4)) % 76
     local y = TOP + math.floor(t * 26 * speed) % 26
-    screen.pixel(x, y, i % 3 == 0 and mix(color, a.sky[y], 0.45) or color)
+    screen.pixel(x, y, i % 3 == 0 and mix(color, a.back[y] or 0, 0.45) or color)
   end
 end
 
@@ -214,12 +215,15 @@ return {
     state.season = season
     local night, ms = ctx.night and true or false, ctx.monoMs
     local pot = settings.pot or "#3C6E8C"
-    local key = season .. (night and "n" or "d") .. pot
-    if key ~= kept then kept, art = key, paint(season, night, tonumber(pot:sub(2, 7), 16) or 0x3C6E8C) end
+    local room = settings.room ~= false
+    local key = season .. (night and "n" or "d") .. (room and "r" or "b") .. pot
+    if key ~= kept then kept, art = key, paint(season, night, tonumber(pot:sub(2, 7), 16) or 0x3C6E8C, room) end
     local a, winter = art, season == "winter"
 
-    wall(a, ms, night)
-    outside(a, ms, night, season)
+    if room then
+      wall(a, ms, night)
+      outside(a, ms, night, season)
+    end
     -- now and then a gust brings more down
     local gust = ms % 52000 < 9000
     if winter then fallers(ms, gust and 40 or 26, a.falls, 1, 0.3, a)
@@ -229,11 +233,11 @@ return {
           local x = LEFT + 8 + hash(i * 17) % 58 + math.floor(math.sin(ms / 2300 + i * 1.9) * 5)
           local y = 12 + hash(i * 19) % 10 + math.floor(math.cos(ms / 1900 + i) * 2)
           local lit = math.sin(ms / 900 + i * 2.1)
-          if lit > 0 then screen.pixel(x, y, mix(a.sky[y], 0xD8FF60, lit)) end
+          if lit > 0 then screen.pixel(x, y, mix(a.back[y] or 0, 0xD8FF60, lit)) end
         end
       end
     else fallers(ms, gust and 26 or 11, a.falls, 0.95, 1, a) end
-    shelf(a, ms, night)
+    if room then shelf(a, ms, night) else screen.rect(40, 30, 49, 1, a.wood[2]) end
     potted(a, winter)
     trunk(a, winter)
     if winter then return end

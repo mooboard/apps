@@ -8,3 +8,4 @@ Nothing leaves your board.
 
 - Season follows the date, flipped south of the equator, or stays on the one you pick.
 - Pot is the pot's color.
+- Room shows the window, the shelf, and the lantern. Turn it off for the tree alone.

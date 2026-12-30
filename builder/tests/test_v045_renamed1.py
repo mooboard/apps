@@ -722,6 +722,12 @@ class BonsaiLifeApp(unittest.TestCase):
                 rgb = frame(a, ms=700, night=night)
                 self.assertEqual(lit_in(rgb, 0, 0, 127, 31), 128 * 32, (season, night))
 
+    def test_the_room_turns_off_and_leaves_the_tree(self):
+        for season in ("Spring", "Summer", "Fall", "Winter"):
+            rgb = frame(app(BONSAI, {"season": season, "room": False}), ms=700)
+            self.assertEqual(touching_edges(rgb), [], season)
+            self.assertGreater(lit_in(rgb, 40, 0, 90, 30), 150, season)
+
 
 if __name__ == "__main__":
     unittest.main()

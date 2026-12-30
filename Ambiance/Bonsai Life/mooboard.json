@@ -11,7 +11,8 @@
   "boards": ["s3", "p4"],
   "settings": [
     {"key": "season", "type": "choice", "label": "Season", "default": "By the date", "options": ["By the date", "Spring", "Summer", "Fall", "Winter"]},
-    {"key": "pot", "type": "color", "label": "Pot", "default": "#3C6E8C"}
+    {"key": "pot", "type": "color", "label": "Pot", "default": "#3C6E8C"},
+    {"key": "room", "type": "toggle", "label": "Room", "default": true}
   ],
   "sources": []
 }
