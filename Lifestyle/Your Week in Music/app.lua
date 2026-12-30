@@ -275,13 +275,13 @@ local function drawSongCard(song, rank, prefix, partMs, pal)
     tw = screen.measure(title, 9)
   end
   local tx = scrollX(38, 89, tw, partMs - 300)
-  screen.text(title, tx, 20, 9, pal.white)
+  screen.text(title, tx, 21, 9, pal.white)
 
   local artist = cutUtf8(song.artist or "", 120)
   local aw = screen.measure(artist, 8)
   if aw > 0 then
     local ax = scrollX(38, 89, aw, partMs - 300)
-    screen.text(artist, ax, 29, 8, pal.gray)
+    screen.text(artist, ax, 30, 8, pal.gray)
   end
 
   -- clip scrolled text around cover
