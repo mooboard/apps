@@ -8,7 +8,7 @@ It never asks what you take, and nothing leaves your board.
 
 - Doses is once, twice, or three times a day. Twice is 12 hours apart, and three times is 6 hours apart.
 - First dose is the time of the day's first one.
-- Pop up when due can be turned off, and then it shows on its turn. It never pops up at night. Pop-ups need software 0.4.7 or later.
+- Pop up when due can be turned off, and then it shows on its turn. It never pops up in your board's sleep hours, so a dose that comes due then waits for the morning. Set your sleep hours to end before your first dose. Pop-ups need software 0.4.7 or later.
 
 ## Controls
 

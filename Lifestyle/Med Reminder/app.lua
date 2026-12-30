@@ -33,22 +33,65 @@ local function capsule(x, y, taken, k)
   end
 end
 
--- the board raises it when a dose is due, and half an hour after each time it goes unanswered
-local function ask(ctx, waits)
-  if not popup then return end
-  if settings.popup == false or ctx.timeValid == false then popup.clear() return end
+-- whether the clocks go forward on the date `ahead` days from now, by the rule where the board is + the board gives
+-- the time as it is, never the change to come
+local MONTH = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+local function springs(ctx, ahead)
+  if ((ctx.weekday or 1) + ahead) % 7 ~= 0 then return false end   -- always a Sunday
+  local m, d = ctx.month or 1, (ctx.day or 1) + ahead
+  if d > MONTH[m] and not (m == 2 and d == 29) then m, d = m % 12 + 1, d - MONTH[m] end
+  local lat, lon = tonumber(ctx.lat) or 40, tonumber(ctx.lon) or -75
+  if lat < 0 then return m == 10 and d <= 7 or m == 9 and d >= 24 end
+  if lon < -30 then return m == 3 and d >= 8 and d <= 14 end
+  return m == 3 and d >= 25
+end
+
+-- seconds from now to the hour `h` today, or tomorrow
+local function untilHour(ctx, h, tomorrow)
+  local sec = h * 3600 - (ctx.hour * 3600 + (ctx.minute or 0) * 60 + (ctx.second or 0)) + (tomorrow and 86400 or 0)
+  local short = springs(ctx, 0) and ctx.hour < 2 and h > 2 or tomorrow and springs(ctx, 1)
+  return sec - (short and 3600 or 0)
+end
+
+local known, held = false, 0   -- whether the clock is set, and the presses that wait for it
+local rung = nil               -- the alert last heard
+
+-- each alert is on the half hour from the dose, and every dose is on the hour, so one never puts off another + the
+-- board keeps the ask while the app is off screen + the last of the day leads to tomorrow's first
+local function alert(ctx, doses, first, due, taken)
   local now = ctx.epochSec
-  if waits then
-    state.nag = nil
-    if ctx.popup then popup.done() end
-    popup.at(now + waits, 8, AGAIN)
+  local tomorrow = now + untilHour(ctx, first, true)
+  if due == 0 then
+    if ctx.popup and popup then popup.done() end
+    if popup and settings.popup ~= false then
+      popup.at(taken < #doses and now + untilHour(ctx, first + doses[taken + 1], false) or tomorrow, 8, AGAIN)
+    end
     return
   end
-  if not state.nag or now >= state.nag then
-    state.nag = now + AGAIN
-    if ctx.popup and sound then sound.play("phase") end
+  local into = (ctx.minute % 30) * 60 + (ctx.second or 0)
+  local slot = now - into
+  if sound and rung ~= slot and (ctx.popup or into < 300) then sound.play("phase") end
+  if ctx.popup or into < 300 then rung = slot end
+  if not popup or settings.popup == false then return end
+  local last = ctx.hour == 23 and ctx.minute >= 30   -- no alert after midnight for the day before
+  if into >= 300 then   -- this one's time is over
+    if last then popup.at(tomorrow, 8, AGAIN) return end
+    slot, last = slot + AGAIN, ctx.hour == 23
   end
-  popup.at(state.nag, 8, AGAIN)
+  popup.at(slot, 8, last and tomorrow - slot or AGAIN)
+end
+
+local function took(n)
+  local doses = DOSES[settings.doses] or DOSES["Once a day"]
+  state.taken = math.min(#doses, (state.taken or 0) + n)
+end
+
+-- a new day starts at none taken + a clock put back over midnight gets that day's count back
+local function turnTo(today)
+  if state.day == today then return end
+  local day, taken = state.day, state.taken
+  state.taken = state.was == today and state.had or 0
+  state.day, state.was, state.had = today, day, taken
 end
 
 local function bottle(k, open, ms, done)
@@ -80,23 +123,33 @@ end
 return {
   input = function()
     if input.control == "took" then
-      local doses = DOSES[settings.doses] or DOSES["Once a day"]
-      state.taken = math.min(#doses, (state.taken or 0) + 1)
-      state.nag = nil
-      if popup then popup.clear() end
+      if known then took(1) else held = held + 1 end
     end
   end,
   frame = function(ctx)
-    -- the board's date, or the day count before its clock is set
-    local today = ctx.year and (ctx.year * 10000 + (ctx.month or 1) * 100 + (ctx.day or 1)) or (ctx.epochSec or 0) // 86400
-    if state.day ~= today then state.day, state.taken = today, 0 end
+    -- with no clock there is no telling what day it is, so nothing saved changes and nothing is asked
+    known = ctx.timeValid ~= false and (ctx.year or 0) >= 2025
+    if not known then
+      local k = ctx.night and 0.5 or 1
+      bottle(k, false, 0)
+      screen.text("WAITING FOR", 30, 14, 8, dim("#a1b5bd", k))
+      screen.text("THE CLOCK", 30, 25, 8, dim("#a1b5bd", k))
+      return
+    end
+    turnTo(ctx.year * 10000 + (ctx.month or 1) * 100 + (ctx.day or 1))
+    if held > 0 then
+      took(held)
+      held = 0
+    end
+    state.nag = nil
+    if popup and settings.popup == false then popup.clear() end
     local first = FIRST[settings.first] or 8
     local doses = DOSES[settings.doses] or DOSES["Once a day"]
     local passed = 0
     for _, add in ipairs(doses) do
       if ctx.hour >= first + add then passed = passed + 1 end
     end
-    local taken = state.taken or 0
+    local taken = math.min(#doses, state.taken or 0)
     state.due = math.max(0, passed - taken)
     state.today = taken .. " of " .. #doses
     if state.due > 0 then
@@ -107,13 +160,7 @@ return {
       state.next = clock(first + doses[taken + 1], ctx.clock24)
     end
     local done = state.due == 0 and taken >= #doses
-    -- seconds to the next dose, or nil while one waits
-    local waits = nil
-    if state.due == 0 then
-      local clockSec = ctx.hour * 3600 + (ctx.minute or 0) * 60 + (ctx.second or 0)
-      waits = (first + doses[done and 1 or taken + 1]) * 3600 - clockSec + (done and 86400 or 0)
-    end
-    ask(ctx, waits)
+    alert(ctx, doses, first, state.due, taken)
     local k = ctx.night and 0.5 or 1
     bottle(k, state.due > 0, ctx.monoMs, done)
     if state.due > 0 then
