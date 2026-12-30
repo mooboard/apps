@@ -73,27 +73,29 @@ local function fit(s, room, sizes)
   for _, z in ipairs(sizes) do if wide(s, z) <= room then return z end end
   return sizes[#sizes]
 end
--- cut to its room, with no dots
+-- cut to its room, with no dots + one pass, as is lines(), so a long one of little words costs no more
 local function trim(s, room, size)
-  local n = utf8.len(s)
-  while n > 1 and wide(s, size) > room do
-    n = n - 1
-    s = s:sub(1, utf8.offset(s, n + 1) - 1)
+  local w, row = 0, WIDTHS[size]
+  for at, c in utf8.codes(s) do
+    w = w + (row[c - 31] or row[34])
+    if w > room * 4 then return s:sub(1, max(at, utf8.offset(s, 2)) - 1) end
   end
   return s
 end
 -- one line, or two as even as they can be + nil when two won't hold it
 local function lines(s, room, size)
-  if wide(s, size) <= room then return {s} end
-  local best, least
-  for i = 2, #s - 1 do
-    if s:sub(i, i) == " " then
-      local a, b = s:sub(1, i - 1), s:sub(i + 1)
-      local w = max(wide(a, size), wide(b, size))
-      if w <= room and (not least or w < least) then best, least = {a, b}, w end
-    end
+  local w, row, cuts = 0, WIDTHS[size], {}
+  for at, c in utf8.codes(s) do
+    if c == 32 and at > 1 and at < #s then cuts[#cuts + 1] = {at, w} end
+    w = w + (row[c - 31] or row[34])
   end
-  return best
+  if w <= room * 4 then return {s} end
+  local best, least
+  for _, cut in ipairs(cuts) do
+    local wide = max(cut[2], w - cut[2] - row[1])
+    if wide <= room * 4 and (not least or wide < least) then best, least = cut[1], wide end
+  end
+  return best and {s:sub(1, best - 1), s:sub(best + 1)}
 end
 
 -- rows of bits, each run one box
