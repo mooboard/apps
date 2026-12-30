@@ -125,8 +125,44 @@ local function sparks()
 end
 local function ink(p) return PEOPLE[p[2] + 1] or WHITE end
 
+-- what came, made safe to draw, as Trivia's: whole numbers in their range, words that fit, and 8 players at most + so
+-- nothing the server sends, or leaves out, can stop the app
+local FAR = 1000000000000000
+local function int(v, least, most, other)
+  if type(v) ~= "number" or v ~= v then return other end
+  return floor(clamp(v, least, most))
+end
+local function words(v, most)
+  local n = type(v) == "string" and utf8.len(v)
+  if not n then return "" end
+  return n > most and v:sub(1, utf8.offset(v, most + 1) - 1) or v
+end
+-- a list of at most so many, each made by one(v, its place), and what that refuses is left out
+local function list(v, most, one)
+  local out = {}
+  if type(v) == "table" then
+    for k = 1, most do
+      local made = v[k] ~= nil and one(v[k], k)
+      if made then out[#out + 1] = made end
+    end
+  end
+  return out
+end
+local function clean(i)
+  local now = int(i.now, 0, FAR)
+  local qr = list(i.qr, 25, function(v) return int(v, 0, 0x1ffffff) end)
+  return {now = now, a = int(i.a, 0, FAR, now), e = int(i.e, 0, FAR), p = words(i.p, 12), w = words(i.w, 12), g = int(i.g, 0, FAR, 0), z = int(i.z, 0, 1, 0),
+    n = int(i.n, 0, 999, 1), of = int(i.of, 0, 999, 1), qr = #qr == 25 and qr or nil,
+    -- name, color, score, id, here, what this turn gave, and how they stand in it
+    pl = list(i.pl, 8, function(p, k)
+      return type(p) == "table" and {words(p[1], 12), int(p[2], 0, 7, 0), int(p[3], 0, 9999999, 0), int(p[4], 0, FAR, k), int(p[5], 0, 1, 0), int(p[6], 0, 9999999, 0), int(p[7], 0, 3, 0)}
+    end)}
+end
+
 local scenes = {}
 local BLURB   -- each game's own name, for the wait
+-- everyone left, or there is nothing to say yet
+local function nobody() center(BLURB, 64, 20, fit(BLURB, 124, {13, 11, 9}), WHITE) end
 
 -- the code to scan and who is here + the same in every party game
 function scenes.lobby()
@@ -163,7 +199,7 @@ local STEPS = {{43, 16, GOLD}, {1, 12, 0xb8c4d8}, {85, 9, 0xd98a4a}}
 -- the winner's moment, Trivia's own + `label` says a score
 local function winner(t, label)
   local first, second = tv.pl[1], tv.pl[2]
-  if not first then return end
+  if not first then return nobody() end
   if t < 1700 then
     once("roll", function() sound.play("phase") end)
     center("The winner is", 64, 14, 9, WHITE)
@@ -214,7 +250,8 @@ local function idle(art)
   center(padAt and mono - padAt < 4000 and "Update the app" or "Start it in the app", 64, 29, 6, SOFT)
 end
 
--- the callbacks every party game has + `tag` is its own word's name, `extra` its own callbacks
+-- the callbacks every party game has + `tag` is its own word's name, `extra` its own callbacks, with fields(from, to) for
+-- what only its pictures have
 local function party(tag, art, extra)
   local app = {}
   function app.start() state.paused = false end
@@ -222,20 +259,22 @@ local function party(tag, art, extra)
   function app.resume() state.paused = false end
   function app.input()
     if input.t == tag and type(input.now) == "number" and type(input.pl) == "table" then
-      local fresh = not tv or tv.w ~= input.w
-      if not fresh and input.now < tv.now then return end
+      local new = clean(input)
+      extra.fields(input, new)
+      local fresh = not tv or tv.w ~= new.w
+      if not fresh and new.now < tv.now then return end
       -- the one that was least late is the truest clock
-      off = fresh and input.now - mono or max(off, input.now - mono)
-      if fresh or tv.p ~= input.p or tv.n ~= input.n or tv.g ~= input.g then
+      off = fresh and new.now - mono or max(off, new.now - mono)
+      if fresh or tv.p ~= new.p or tv.n ~= new.n or tv.g ~= new.g then
         told, bits = {}, {}
         if fresh then
-          prev = #input.pl > 0 and input.pl[#input.pl][4] or 0
-          for _, p in ipairs(input.pl) do prev = max(prev, p[4]) end
+          prev = 0
+          for _, p in ipairs(new.pl) do prev = max(prev, p[4]) end
         end
       end
-      tv, heard = input, mono
+      tv, heard = new, mono
       if extra.word then extra.word(fresh) end
-    elseif input.connected and input.buttons then
+    elseif input.connected and type(input.buttons) == "table" then
       local b, v = input.buttons, 0
       for i, name in ipairs({"up", "down", "left", "right", "a", "b"}) do if b[name] then v = v | (1 << (i - 1)) end end
       if tv and extra.press then
@@ -293,7 +332,7 @@ end
 
 local function begin()
   local make = games[tv.k]
-  if not make then return end
+  if not make or #tv.st < 2 then return end
   G = {r = tv.r, k = tv.k, t = 0, late = 0, riders = {}, game = make}
   rng = tv.s or 7
   for i, s in ipairs(tv.st) do
@@ -707,7 +746,7 @@ end
 
 function scenes.play(_, dt)
   if not G or G.r ~= tv.r then begin() end
-  if not G then return end
+  if not G then return nobody() end
   if tv.z == 1 then dt = 0 end
   G.t = G.t + dt
   if G.t < COUNT and not G.live then
@@ -741,6 +780,7 @@ end
 
 -- the wins so far, a square each
 function scenes.round(t, dt)
+  if not tv.pl[1] then return nobody() end
   -- the name first, for as long whenever the server's word came
   if G and G.done and G.at < 2700 then
     G.at = max(G.at, 700) + dt
@@ -762,7 +802,7 @@ function scenes.round(t, dt)
     local x = -60 * (1 - ease((t - i * 70) / 300))
     say(trim(p[1], 60, z), x, y + z // 2, z, shade(c, p[5] == 1 and 1 or 0.4))
     -- three fill the right half, and more get thinner
-    local s, many = n > 3 and 5 or 7, max(3, p[3])
+    local s, many = n > 3 and 5 or 7, clamp(p[3], 3, 9)
     local w = 64 // many - 3
     for k = 1, many do
       local xx = 67 + (k - 1) * (w + 3)
@@ -794,6 +834,12 @@ return party("pa", function()
     screen.rect(x, y, 3, 3, k == 0 and WHITE or shade(PEOPLE[1], 1 - k * 0.07))
   end
 end, {
+  fields = function(from, to)
+    to.r, to.s = int(from.r, 0, FAR, 0), int(from.s, 1, 1000000000, 7)
+    to.k = NAMES[words(from.k, 12)] and from.k or nil
+    to.st = list(from.st, 4, function(p) return type(p) == "table" and {words(p[1], 12), int(p[2], 0, 7, 0), int(p[3], 0, FAR, 0)} end)
+    to.o = list(from.o, 8, function(v) return int(v, 0, FAR) end)
+  end,
   word = function() if tv.p == "lobby" then G = nil end end,
   press = function(seat, v)
     local r = G and G.riders[seat + 1]
