@@ -22,9 +22,9 @@ def _plain(value):
     if isinstance(value,dict):return all(_plain(k) and _plain(v) for k,v in value.items())
     return True
 
-ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds')
+ORDER = ('format', 'id', 'name', 'version', 'by', 'description', 'category', 'runtime', 'font', 'minFirmware', 'api', 'requires', 'boards', 'settings', 'controls', 'sources', 'complications', 'statusIcon', 'sounds', 'song', 'plays')
 STATUS_ICONS = ('football', 'basketball', 'soccer')
-LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8'}
+LEVEL_FIRMWARE = {1: '0.3.0', 2: '0.3.1', 3: '0.3.2', 4: '0.4.0', 5: '0.4.1', 6: '0.4.2', 7: '0.4.4', 8: '0.4.5', 9: '0.4.7', 10: '0.4.8', 11: '0.5.1'}
 CAPS = ('speaker', 'card', 'buttons', 'wheel', 'light-sensor', 'gaming')
 SETTING_ORDER = ('key', 'type', 'label', 'default', 'max', 'options', 'from', 'many')
 CONTROL_ORDER = ('key', 'type', 'label', 'arg', 'min', 'max', 'chars', 'add')
@@ -213,6 +213,12 @@ def check(man):
         names = man['sounds']
         refuse(not isinstance(names, list) or not 1 <= len(names) <= SOUNDS_MAX or len(set(map(str, names))) != len(names) or any((not isinstance(n, str) or not SOUND.fullmatch(n) for n in names)), SOUNDS_WORDS)
         refuse(floor < (0, 4, 8), 'Own sounds need api 10 or minFirmware 0.4.8 or later')
+    if 'song' in man:
+        refuse(man['song'] is not True, 'song is true or left out')
+        refuse(floor < (0, 5, 1), 'The playing song needs api 11 or minFirmware 0.5.1 or later')
+    if 'plays' in man:
+        refuse(not any((s['type'] == 'toggle' and s['key'] == man['plays'] for s in settings)), "plays names the app's toggle setting that turns the counts on")
+        refuse(floor < (0, 5, 1), 'Play counts need api 11 or minFirmware 0.5.1 or later')
     return man
 
 def check_wav(name, body):
