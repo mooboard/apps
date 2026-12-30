@@ -1,0 +1,14 @@
+{
+  "format": 2,
+  "id": "made",
+  "name": "Make a Face",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Build your own clock face in the app and share it with a link.",
+  "category": "Clock Faces",
+  "uses": "face",
+  "minFirmware": "0.5.1",
+  "takes": [
+    "seconds"
+  ]
+}
