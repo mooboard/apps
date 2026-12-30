@@ -1,0 +1,21 @@
+{
+  "format": 3,
+  "id": "listening-stats",
+  "name": "Listening Stats",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Your listening minutes, top songs, and top artists, with a short show on Sundays.",
+  "category": "Lifestyle",
+  "runtime": "lua54",
+  "minFirmware": "0.5.1",
+  "boards": ["s3", "p4"],
+  "settings": [
+    {"key": "count", "type": "toggle", "label": "Count my music", "default": false,
+     "help": "Off stops the counting and hides your stats. Clear my stats deletes them."}
+  ],
+  "controls": [
+    {"key": "clear", "type": "button", "label": "Clear my stats"}
+  ],
+  "sources": [],
+  "plays": "count"
+}

@@ -8,6 +8,8 @@ local DAY = {
   gray = "#9aa4ad",
   dot = "#26333b",
   box = "#182229",
+  bar = "#12564e",
+  barTop = "#6b4c0a",
 }
 local NIGHT = {
   white = "#666666",
@@ -18,6 +20,8 @@ local NIGHT = {
   gray = "#3e4245",
   dot = "#11171b",
   box = "#0b0f12",
+  bar = "#08241f",
+  barTop = "#2c1f04",
 }
 
 -- weekday letters monday to sunday
@@ -27,11 +31,11 @@ local DAYS = {"M", "T", "W", "T", "F", "S", "S"}
 local showStart = nil
 local lastElapsed = nil
 local restarted = true
-local wantShow = false
 local wantClear = false
 local clearedAt = nil
 local cuedTop = false
 local wasPopup = false
+local wasOpen = false
 local waitingSince = nil
 local asked = nil   -- the Sunday asked for, false once cleared
 
@@ -254,7 +258,8 @@ local function drawSongCard(song, rank, prefix, partMs, pal)
 end
 
 -- draw top artist closing card
-local function drawArtistCard(artist, partMs, pal)
+local function drawArtistCard(w, partMs, pal)
+  local artist = w.artists[1]
   local hw = screen.measure("Top artist", 6)
   screen.text("Top artist", (128 - hw) // 2, 6, 6, pal.gray)
 
@@ -291,6 +296,46 @@ local function drawArtistCard(artist, partMs, pal)
   screen.text(mstr, (128 - mw) // 2, 30, 6, pal.mint)
 end
 
+-- a name on its bar, the count at the right
+local function drawBarRow(y, words, count, most, partMs, pal, top)
+  local n = tostring(count)
+  local nw = screen.measure(n, 8)
+  local room = 128 - 5 - screen.measure(tostring(most), 8)
+  local long = most > 0 and math.max(2, math.floor(room * count / most + 0.5)) or 2
+  screen.rect(0, y, math.max(1, math.floor(long * easeOut(partMs / 600) + 0.5)), 10, top and pal.barTop or pal.bar, true)
+  screen.text(cutUtf8(words, 120), 2, y + 8, 8, pal.white)
+  screen.rect(room, y, 128 - room, 10, "#000000", true)
+  screen.text(n, 128 - nw, y + 8, 8, top and pal.amber or pal.mint)
+end
+
+-- the top artists by minutes
+local function drawArtists(w, partMs, pal)
+  for i = 1, math.min(3, #w.artists) do
+    local a = w.artists[i]
+    drawBarRow((i - 1) * 11, a.name ~= "" and a.name or "Look at your phone", a.minutes, w.artists[1].minutes, partMs - (i - 1) * 200, pal, i == 1)
+  end
+end
+
+-- how many different songs
+local function drawDifferent(w, partMs, pal)
+  local shown = math.floor(w.different * easeOut(partMs / 1000) + 0.5)
+  local label = w.different == 1 and "song" or "different songs"
+  local nw = screen.measure(tostring(w.different), 13)
+  local x = (128 - nw - 4 - screen.measure(label, 9)) // 2
+  local n = tostring(shown)
+  screen.text(n, x + nw - screen.measure(n, 13), 21, 13, pal.white)
+  screen.text(label, x + nw + 4, 21, 9, pal.gray)
+end
+
+-- this week's minutes beside last week's
+local function drawBoth(w, partMs, pal)
+  local last = plays.last.minutes
+  local most = math.max(w.minutes, last)
+  screen.text("Minutes", (128 - screen.measure("Minutes", 6)) // 2, 6, 6, pal.gray)
+  drawBarRow(9, "This week", w.minutes, most, partMs, pal, true)
+  drawBarRow(21, "Last week", last, most, partMs - 200, pal, false)
+end
+
 -- quick wipe between show parts
 local function drawWipe(partIdx, numParts, partMs, partDur, pal)
   if partIdx > 1 and partMs < 100 then
@@ -313,6 +358,32 @@ local function drawWipe(partIdx, numParts, partMs, partDur, pal)
   end
 end
 
+-- on Sunday the show, and its page has the rest too
+local parts, totalMs, partsOf, partsWhole = {}, 0, nil, nil
+local function setParts(w, prefix, words, isWeek, whole)
+  parts, totalMs = {}, 0
+  local function add(ms, draw)
+    parts[#parts + 1] = {ms = ms, draw = draw}
+    totalMs = totalMs + ms
+  end
+  local artists = w.artists or {}
+  add(3500, function(ms, pal) drawMinutes(w, words, ms, pal) end)
+  add(4000, function(ms, pal) drawDays(w, isWeek, ms, pal) end)
+  for rank = math.min(5, #w.songs), 1, -1 do
+    add(rank == 1 and 6000 or 4000, function(ms, pal) drawSongCard(w.songs[rank], rank, prefix, ms, pal) end)
+  end
+  if whole and #artists > 1 then
+    add(6000, function(ms, pal) drawArtists(w, ms, pal) end)
+  elseif #artists > 0 then
+    add(5000, function(ms, pal) drawArtistCard(w, ms, pal) end)
+  end
+  if not whole then return end
+  add(3500, function(ms, pal) drawDifferent(w, ms, pal) end)
+  if isWeek and plays.last and plays.last.minutes > 0 then
+    add(5000, function(ms, pal) drawBoth(w, ms, pal) end)
+  end
+end
+
 return {
   start = function()
     restarted = true
@@ -327,9 +398,7 @@ return {
     end
   end,
   input = function()
-    if input.control == "show" then
-      wantShow = true
-    elseif input.control == "clear" then
+    if input.control == "clear" then
       if music and music.forget then
         music.forget()
       end
@@ -365,11 +434,9 @@ return {
       restarted = true
     end
     lastElapsed = elapsed
-
-    if wantShow then
-      wantShow = false
-      restarted = true
-    end
+    -- its page opened
+    if ctx.open and not wasOpen then restarted = true end
+    wasOpen = ctx.open and true or false
 
     if clearing then
       local cw = screen.measure("Cleared", 11)
@@ -386,6 +453,9 @@ return {
         restarted = true
         return
       end
+      -- a guest's, or a song is being guessed
+      drawTwoLines("Listening Stats", "Hidden for now", pal)
+      return
     else
       waitingSince = nil
     end
@@ -419,11 +489,11 @@ return {
       restarted = false
     end
 
-    local nSongs = math.min(5, #w.songs)
-    local hasArtist = w.artist ~= nil and w.artist.name ~= nil and w.artist.name ~= ""
-    local otherDur = (nSongs - 1) * 4000
-    local totalMs = 7500 + otherDur + 6000 + (hasArtist and 5000 or 0)
-    local numParts = 2 + nSongs + (hasArtist and 1 or 0)
+    local whole = ctx.open and not ctx.popup and true or false
+    if partsOf ~= plays or partsWhole ~= whole then
+      partsOf, partsWhole = plays, whole
+      setParts(w, prefix, words, isWeek, whole)
+    end
 
     local showMs = since(ctx.monoMs, showStart)
 
@@ -442,29 +512,12 @@ return {
       end
     end
 
-    local partIdx, partMs, partDur
-    if showMs < 3500 then
-      partIdx, partMs, partDur = 1, showMs, 3500
-      drawMinutes(w, words, partMs, pal)
-    elseif showMs < 7500 then
-      partIdx, partMs, partDur = 2, showMs - 3500, 4000
-      drawDays(w, isWeek, partMs, pal)
-    else
-      local st = showMs - 7500
-      if st < otherDur then
-        local step = st // 4000
-        local rank = nSongs - step
-        partIdx, partMs, partDur = 3 + step, st % 4000, 4000
-        drawSongCard(w.songs[rank], rank, prefix, partMs, pal)
-      elseif st < otherDur + 6000 then
-        partIdx, partMs, partDur = 2 + nSongs, st - otherDur, 6000
-        drawSongCard(w.songs[1], 1, prefix, partMs, pal)
-      else
-        partIdx, partMs, partDur = numParts, st - otherDur - 6000, 5000
-        drawArtistCard(w.artist, partMs, pal)
-      end
+    local at, partMs = 1, showMs
+    while partMs >= parts[at].ms do
+      partMs = partMs - parts[at].ms
+      at = at + 1
     end
-
-    drawWipe(partIdx, numParts, partMs, partDur, pal)
+    parts[at].draw(partMs, pal)
+    drawWipe(at, #parts, partMs, parts[at].ms, pal)
   end,
 }
