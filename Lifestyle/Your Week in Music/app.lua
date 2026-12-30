@@ -33,6 +33,7 @@ local clearedUntil = nil
 local cuedTop = false
 local wasPopup = false
 local askCleared = false
+local waitingSince = nil
 
 -- write state only when changed
 local function setState(key, val)
@@ -434,6 +435,18 @@ return {
       screen.text("Cleared", (128 - cw) // 2, 20, 11, pal.mint)
       return
     end
+
+    -- the counts take a moment to come
+    if settings.count and plays.on == nil then
+      waitingSince = waitingSince or ctx.monoMs
+      if ctx.monoMs - waitingSince < 10000 then
+        local ww = screen.measure("Your week in music", 9)
+        screen.text("Your week in music", (128 - ww) // 2, 19, 9, pal.mint)
+        restarted = true
+        return
+      end
+    end
+    waitingSince = nil
 
     local isOn = settings.count and true or false
     if plays and plays.on ~= nil then
