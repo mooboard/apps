@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "snowed-in-cabin",
+  "name": "Snowed-In Cabin",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A log cabin in the woods while the snow piles up.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "snowfall",
+      "type": "choice",
+      "label": "Snowfall",
+      "default": "Steady",
+      "options": [
+        "Light",
+        "Steady",
+        "Heavy"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Dusk",
+        "Night"
+      ]
+    }
+  ]
+}
