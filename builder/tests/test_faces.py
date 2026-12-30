@@ -260,6 +260,14 @@ def icon(app_id, body): return pathlib.Path(__file__ + ".png").read_bytes()
         # a release's floor never lets 0.5.0-alpha.2 in
         self.assertEqual("0.5.0-alpha.3", json.loads(read(os.path.join(self.newer().build(floor="0.5.0"), "index3.json")))["newer"][0]["minFirmware"])
 
+    def test_a_new_line_is_on_both_versions(self):
+        tree = self.newer()
+        tree.write("words.json", json.dumps({"star-clock": "Stars tell the time."}))
+        out = tree.build()
+        three = self.index(out)
+        self.assertEqual(["Stars tell the time."] * 2, [r["about"] for r in three["apps"] + three["newer"] if r["id"] == "star-clock"])
+        native.board_check3(out, native.Board(), order=build.order)
+
     def test_a_newer_version_is_that_face_newer_and_for_later_boards(self):
         self.refused(self.newer(version="1.0.0"), "version must be above 1.0.0")
         self.refused(self.newer(minFirmware="0.5.0", spots=None, slide=None), "minFirmware must be 0.5.0-alpha.3 or later")
