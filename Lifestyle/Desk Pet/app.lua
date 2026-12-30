@@ -6,6 +6,7 @@ local FLOOR = 28            -- the row its feet stand on
 local BED = 34              -- the cushion's left edge
 local now, mono = 0, 0
 local fed_ask, pet_ask, eat_until, love_until = false, false, nil, nil
+local known, held = false, false   -- whether the clock is set, and a meal that waits for it
 
 -- the pet facing right: b body, d shade, l light belly, i inner ear, c cheek, e eye, w its glint, n nose
 local PET = {
@@ -46,7 +47,8 @@ local function mix(hex, k, to, u)
     local r2, g2, b2 = parts(to)
     r, g, b = r + (r2 - r) * u, g + (g2 - g) * u, b + (b2 - b) * u
   end
-  return (math.floor(r * k) << 16) | (math.floor(g * k) << 8) | math.floor(b * k)
+  local function level(v) return math.max(0, math.min(255, math.floor(v * k))) end
+  return (level(r) << 16) | (level(g) << 8) | level(b)
 end
 
 -- the pet's colors, kept until its color or the light changes
@@ -171,9 +173,10 @@ local function play(t)
   local chase
   if lag < 0.5 then chase = 58 + 42 * (1 - (1 - lag * 2) ^ 2) else chase = 100 - 60 * (1 - (2 - lag * 2) ^ 2) end
   local hop = math.floor(math.abs(math.sin(u * 22)) * 6 * (1 - (u * 2 % 1)))
-  local right = u < 0.54
-  local x = math.floor(right and chase - WIDE or chase + 6)
-  return x, right and 1 or -1, true, math.floor(ball), hop
+  -- it runs up behind the ball and stops short of the bowl, then turns and follows it home
+  local x
+  if u < 0.5 then x = math.min(chase - WIDE, BOWL - WIDE - 3) else x = math.min(chase + 6, BOWL - WIDE - 3) end
+  return math.floor(x), u < 0.54 and 1 or -1, true, math.floor(ball), hop
 end
 
 local function feet(x, dir, step, k, colors)
@@ -198,23 +201,30 @@ end
 return {
   input = function()
     if input.control == "feed" then
-      state.fed, fed_ask = now, true
+      fed_ask = true
+      if known then state.fed = now else held = true end
     elseif input.control == "pet" then
       pet_ask = true
     end
   end,
   frame = function(ctx)
-    now, mono = ctx.epochSec, ctx.monoMs
-    state.fed = state.fed or now
-    if state.fed > now then state.fed = now end
+    mono = ctx.monoMs
+    -- with no clock there is no telling when it last ate, so nothing saved changes and it doesn't ask
+    known = ctx.timeValid ~= false and (ctx.epochSec or 0) >= 1735689600
+    if known then
+      now = ctx.epochSec
+      if held then state.fed, held = now, false end
+      state.fed = state.fed or now
+    end
     if fed_ask then eat_until, fed_ask = mono + 4000, false end
     if pet_ask then love_until, pet_ask = mono + 3000, false end
     if eat_until and mono >= eat_until then eat_until = nil end
     if love_until and mono >= love_until then love_until = nil end
-    local hungry = now - state.fed
+    local hungry = known and now - state.fed or 0   -- below 0 while the clock is back
     local asleep = settings.sleep ~= false and ctx.night
-    state.mood = asleep and "sleeping" or hungry >= STARVING and "very hungry" or hungry >= HUNGRY and "hungry" or
+    local mood = asleep and "sleeping" or hungry >= STARVING and "very hungry" or hungry >= HUNGRY and "hungry" or
       "happy"
+    if known then state.mood = mood end
     local k = ctx.night and 0.5 or 1
     local colors = fur(k)
     room(ctx, k)
@@ -247,7 +257,7 @@ return {
     local step = moving and (mono // 160) % 2 or 0
     local y = FLOOR - #PET - ((moving and step == 0) and 1 or 0)
     if eat_until and (mono // 220) % 2 == 0 then y = y + 1 end
-    tail(x, y, dir, colors, (state.mood == "happy" and (mono // 240) % 2 == 0) and 1 or 0)
+    tail(x, y, dir, colors, (mood == "happy" and (mono // 240) % 2 == 0) and 1 or 0)
     if moving then feet(x, dir, step, k, colors) else
       screen.rect(x + 4, FLOOR, 5, 1, colors.d, true)
       screen.rect(x + 11, FLOOR, 5, 1, colors.d, true)
@@ -265,7 +275,7 @@ return {
         local hy = y - 1 - rise
         if hy > 0 then heart(x + 1 + i * 11, hy, mix("#ff3b5c", k * (1.1 - rise / 20))) end
       end
-    elseif state.mood ~= "happy" and (state.mood == "hungry" or (mono // 500) % 2 == 0) then
+    elseif mood ~= "happy" and (mood == "hungry" or (mono // 500) % 2 == 0) then
       -- it thinks of its bowl
       local bx = x + WIDE + 1
       screen.pixel(bx - 2, y + 2, mix("#c8ced8", k))
