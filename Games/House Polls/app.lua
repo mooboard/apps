@@ -53,27 +53,29 @@ local function fit(s, room, sizes)
   for _, z in ipairs(sizes) do if wide(s, z) <= room then return z end end
   return sizes[#sizes]
 end
--- cut to its room, with no dots
+-- cut to its room, with no dots + one pass, as is lines(), so a long one of little words costs no more
 local function trim(s, room, size)
-  local n = utf8.len(s)
-  while n > 1 and wide(s, size) > room do
-    n = n - 1
-    s = s:sub(1, utf8.offset(s, n + 1) - 1)
+  local w, row = 0, WIDTHS[size]
+  for at, c in utf8.codes(s) do
+    w = w + (row[c - 31] or row[34])
+    if w > room * 4 then return s:sub(1, max(at, utf8.offset(s, 2)) - 1) end
   end
   return s
 end
 -- one line, or two as even as they can be + nil when two won't hold it
 local function lines(s, room, size)
-  if wide(s, size) <= room then return {s} end
-  local best, least
-  for i = 2, #s - 1 do
-    if s:sub(i, i) == " " then
-      local a, b = s:sub(1, i - 1), s:sub(i + 1)
-      local w = max(wide(a, size), wide(b, size))
-      if w <= room and (not least or w < least) then best, least = {a, b}, w end
-    end
+  local w, row, cuts = 0, WIDTHS[size], {}
+  for at, c in utf8.codes(s) do
+    if c == 32 and at > 1 and at < #s then cuts[#cuts + 1] = {at, w} end
+    w = w + (row[c - 31] or row[34])
   end
-  return best
+  if w <= room * 4 then return {s} end
+  local best, least
+  for _, cut in ipairs(cuts) do
+    local wide = max(cut[2], w - cut[2] - row[1])
+    if wide <= room * 4 and (not least or wide < least) then best, least = cut[1], wide end
+  end
+  return best and {s:sub(1, best - 1), s:sub(best + 1)}
 end
 
 -- rows of bits, each run one box
@@ -149,7 +151,7 @@ local function list(v, most, one)
   return out
 end
 local function clean(i)
-  local now = int(i.now, 0, FAR)
+  local now = int(i.now, 0, FAR, 0)
   local qr = list(i.qr, 25, function(v) return int(v, 0, 0x1ffffff) end)
   return {now = now, a = int(i.a, 0, FAR, now), e = int(i.e, 0, FAR), p = words(i.p, 12), w = words(i.w, 12), g = int(i.g, 0, FAR, 0), z = int(i.z, 0, 1, 0),
     n = int(i.n, 0, 999, 1), of = int(i.of, 0, 999, 1), qr = #qr == 25 and qr or nil,
@@ -172,21 +174,25 @@ function scenes.lobby()
     screen.rect(0, 0, 31, 32, 0xffffff)
     draw(tv.qr, 25, 3, 3, 0)
   end
-  local n = #tv.pl
-  local fresh = tv.pl[n]
+  local fresh = tv.pl[#tv.pl]
   if fresh and fresh[4] > (prev or 0) then
-    prev, told.at = fresh[4], mono
+    prev, told.who, told.at = fresh[4], fresh, mono
+    -- a big name now and then, and in the line over the code for the ones close behind, so the code is never gone for long
+    told.big = mono - (told.last or -9999) > 5500
+    if told.big then told.last = mono end
     sound.play("move")
   end
   local age = told.at and mono - told.at or 9999
-  if fresh and age < 2200 then
+  fresh = told.who
+  if fresh and age < 2200 and told.big then
     -- both lines come in together, so they line up all the way
     local xx = x + 14 * (1 - ease(age / 250))
     say(fresh[1], xx, 13, fit(fresh[1], 89, {13, 11, 9}), ink(fresh))
     say("is in", xx, 23, 8, WHITE)
   else
     -- the game's name and the address take turns
-    if (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
+    if fresh and age < 2200 then say(trim(fresh[1], 68, 6) .. " is in", x, 7, 6, ink(fresh))
+    elseif (mono // 3500) % 2 == 0 then say(BLURB, x, 7, 6, WHITE) else say("play.mooboard.co", x, 7, 6, SOFT) end
     say(tv.w, x, 22, 13, GOLD)
   end
   for i = 1, 8 do
@@ -255,7 +261,7 @@ end
 -- the callbacks every party game has + `tag` is its own word's name, `extra` its own callbacks, with fields(from, to) for
 -- what only its pictures have
 local function party(tag, art, extra)
-  local app = {}
+  local app, room, game = {}, nil, nil
   function app.start() state.paused = false end
   function app.pause() state.paused = true if extra.away then extra.away() end end
   function app.resume() state.paused = false end
@@ -275,7 +281,10 @@ local function party(tag, art, extra)
         end
       end
       tv, heard = new, mono
-      if extra.word then extra.word(fresh) end
+      -- another room, or a new game in this one + not a long alarm, after which all is as it was
+      local reset = room ~= new.w or game ~= new.g
+      room, game = new.w, new.g
+      extra.word(reset)
     elseif input.connected and type(input.buttons) == "table" then
       local b, v = input.buttons, 0
       for i, name in ipairs({"up", "down", "left", "right", "a", "b"}) do if b[name] then v = v | (1 << (i - 1)) end end
@@ -288,7 +297,7 @@ local function party(tag, art, extra)
   end
   function app.frame(ctx)
     local dt = clamp(ctx.monoMs - mono, 0, 100)
-    mono = ctx.monoMs
+    mono = floor(ctx.monoMs)
     state.phase = tv and tv.p or ""
     -- the server says something every few seconds while a game is on
     if tv and mono - heard > 25000 then tv = nil end
@@ -313,19 +322,20 @@ local function total(c) local n = 0 for _, v in ipairs(c) do n = n + v end retur
 
 -- the question's lines, as big as all of them fit at once: one or two when that is still big, then three, then four
 local function wrap(s, room, size, most)
-  local out, line, from = {}, "", 1
+  local out, line, from, w, gap = {}, nil, 1, 0, WIDTHS[size][1] / 4
   for k = 1, #s + 1 do
-    if k > #s or s:sub(k, k) == " " then
+    if k > #s or s:byte(k) == 32 then
       local word = s:sub(from, k - 1)
-      from = k + 1
-      local longer = line == "" and word or line .. " " .. word
-      if wide(longer, size) <= room then line = longer else
-        if line == "" or #out + 1 >= most or wide(word, size) > room then return nil end
-        out[#out + 1], line = line, word
+      local ww = wide(word, size)
+      if line and w + gap + ww <= room then w = w + gap + ww else
+        if ww > room or line and #out + 1 >= most then return nil end
+        if line then out[#out + 1] = s:sub(line, from - 2) end
+        line, w = from, ww
       end
+      from = k + 1
     end
   end
-  out[#out + 1] = line
+  out[#out + 1] = s:sub(line)
   return out
 end
 local SHAPES = {{13, 1}, {13, 2}, {11, 2}, {9, 2}, {8, 3}, {6, 4}}   -- a size, and at most so many lines
@@ -395,10 +405,13 @@ function scenes.vote(t, dt)
   elseif turn >= back and tv.qr and left > back + 3000 - turn + 5000 then
     screen.rect(0, 0, 31, 32, 0xffffff)
     draw(tv.qr, 25, 3, 3, 0)
-    local s = tv.q.q
-    local l, z = lines(s, 90, 9), 9
-    if not l then l, z = lines(s, 90, 8), 8 end
-    if not l then l, z = wrap(s, 90, 6, 3) or {trim(s, 90, 6)}, 6 end
+    local s, q = tv.q.q, layout(tv.q.q)
+    if not q.beside then
+      q.beside, q.z = lines(s, 90, 9), 9
+      if not q.beside then q.beside, q.z = lines(s, 90, 8), 8 end
+      if not q.beside then q.beside, q.z = wrap(s, 90, 6, 3) or {trim(s, 90, 6)}, 6 end
+    end
+    local l, z = q.beside, q.z
     for k, line in ipairs(l) do say(line, 36, (#l == 1 and 14 or z) + (k - 1) * (z == 6 and 7 or 10), z, WHITE) end
     say("Scan to vote", 36, 30, 6, GOLD)
   else
@@ -480,9 +493,9 @@ end, {
     to.c = {}
     for i = 1, #to.q.a do to.c[i] = int(type(from.c) == "table" and from.c[i], 0, 999, 0) end
   end,
-  word = function(new)
-    if tv.p == "lobby" then shown, was, bump = {}, {}, {} return end
-    if new then shown = {} end
+  word = function(reset)
+    if tv.p == "lobby" or reset then shown, was, bump = {}, {}, {} end
+    if tv.p == "lobby" then return end
     for i, v in ipairs(tv.c) do
       if v > (was[i] or 0) and tv.p == "vote" then
         bump[i] = mono
