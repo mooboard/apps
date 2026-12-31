@@ -1,0 +1,17 @@
+{
+  "format": 3,
+  "id": "study-together",
+  "name": "Study Together",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A focus timer you share with a friend's mooboard.",
+  "category": "Tools",
+  "runtime": "lua54",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [],
+  "controls": [],
+  "sources": []
+}
