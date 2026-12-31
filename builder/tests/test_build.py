@@ -753,6 +753,8 @@ class TheRepo(unittest.TestCase):
                         continue
                     if man["uses"] == "face" or man["uses"] == "native1" and not build.met_by_index2(man["minFirmware"]):
                         continue   # index3's alone
+                    if build.waits_for_newer(man.get("minFirmware", "0.0.0")):
+                        continue   # not in a list older boards read
                     want2.append((man["id"], man["name"], category, man["uses"]))
                     if build.in_legacy_index(man):
                         want.append(want2[-1])
