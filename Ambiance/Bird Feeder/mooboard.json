@@ -36,6 +36,12 @@
         "Day",
         "Night"
       ]
+    },
+    {
+      "key": "weather",
+      "type": "toggle",
+      "label": "Sync with Weather",
+      "default": true
     }
   ]
 }
