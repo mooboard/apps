@@ -28,6 +28,9 @@ local LEAVE_MS = 20000            -- the last moment, then the server lets the b
 local FAR = 1000000000000000
 
 local mono, wall, last, server = 0, nil, nil, nil   -- wall: this board's own internet clock less mono, to the frame
+local live, said = false, nil     -- mono is old until a frame runs, so the server's time waits for one
+local over = nil                  -- when the server ended it: it goes once the screen does, or soon after
+local chime = false
 local plan, news, newsAt, shownPhase, red = nil, nil, 0, nil, false
 local lit = {0, 0}                -- each lamp as it is now, 0 to 1
 
@@ -197,9 +200,18 @@ local function idle()
   center("Start it in the app", 64, 31, 6, shade(SOFT, 1))
 end
 
+-- the server's time to a mono that is now + a word that waited while another screen was up is late, never early, so the
+-- latest time is the truest, and its news is old
+local function heard()
+  local at = said - mono
+  if server and at < server - 5000 then news, chime = nil, false end
+  server, said = server and max(server, at) or at, nil
+end
+
 local app = {}
 function app.start()
   state.paused = false
+  live = false
   -- a restart in the middle
   if type(state.plan) == "table" then
     plan = read(state.plan)
@@ -208,34 +220,46 @@ function app.start()
     state.n = 0
   end
 end
-function app.pause() state.paused = true end
+function app.pause()
+  state.paused, live = true, false
+  if over then plan, over = nil, nil end
+end
 function app.resume() state.paused = false end
 
 function app.input()
+  if input.t == "end" and plan and plan.n == input.n then
+    state.plan, over = nil, live and mono or nil
+    if not live then plan = nil end
+    return
+  end
   if input.t ~= "study" then return end
   local got = read(input)
   if not got then return end
-  server = type(input.now) == "number" and input.now - mono or server
+  if type(input.now) == "number" then said = input.now end
   if plan and plan.n == got.n then
     for k = 1, 2 do
       local was, is = plan.p[k][3], got.p[k][3]
       if was ~= is and got.p[k][1] ~= "" then
         -- never this board's own
-        if k == 2 and is == 1 then news, newsAt = got.p[k][1] .. " is in", mono sound.play("move")
-        elseif k == 2 and is == 2 then news, newsAt = got.p[k][1] .. " left", mono end
+        if k == 2 and is == 1 then news, newsAt = got.p[k][1] .. " is in", nil chime = true
+        elseif k == 2 and is == 2 then news, newsAt = got.p[k][1] .. " left", nil end
       end
     end
   else
     lit, news, shownPhase = {0, 0}, nil, nil
   end
-  plan = got
+  plan, over = got, nil
   state.n = got.n
   state.plan = {n = got.n, s = got.s, f = got.f, b = got.b, r = got.r, p = got.p}
+  if live and said then heard() end
 end
 
 function app.frame(ctx)
   local dt = clamp(ctx.monoMs - mono, 0, 100)
-  mono = floor(ctx.monoMs)
+  mono, live = floor(ctx.monoMs), true
+  if said then heard() end
+  newsAt = newsAt or mono
+  if chime then chime = false sound.play("move") end
   red = ctx.red == true
   if ctx.timeValid then
     if last and ctx.epochSec == last + 1 then
@@ -253,8 +277,9 @@ function app.frame(ctx)
   if not t then return idle() end
   local phase, left, whole, round, into = where(plan, t)
   into = into or 0
-  if phase == "done" and into >= LEAVE_MS then
-    -- still here with no one to let it go: the time
+  if phase == "done" and into >= LEAVE_MS or over and mono - over > 2000 then
+    -- still here with no one to let it go: the time + who was in is forgotten
+    state.plan, over = nil, over or mono
     local h = ctx.hour or 0
     if not ctx.clock24 then h = (h + 11) % 12 + 1 end
     if ctx.timeValid then return clock(h, ctx.minute or 0, 6, shade(SOFT, 1), true) end
