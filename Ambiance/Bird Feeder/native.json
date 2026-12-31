@@ -1,5 +1,5 @@
 {
   "source": "native-apps/bird-feeder",
-  "firmware": "0ce99544cd48ad5edb8748f4567312eace381b35",
-  "held": true
+  "firmware": "39f0815c54b7b0d4365c5db51ddb2042f1ef3ac8",
+  "sha256": "8382e14c5a032287d3e45cfadbab3b05f4a577872d201c71136baf0365eefe8e"
 }

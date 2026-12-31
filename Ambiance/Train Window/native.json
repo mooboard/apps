@@ -1,5 +1,5 @@
 {
   "source": "native-apps/train-window",
-  "firmware": "0ce99544cd48ad5edb8748f4567312eace381b35",
-  "held": true
+  "firmware": "39f0815c54b7b0d4365c5db51ddb2042f1ef3ac8",
+  "sha256": "2f12c95118fdf66b20de0e92ac510bb21881d7ce3ae712c0e7d51630acb1ee08"
 }

@@ -1,5 +1,5 @@
 {
   "source": "native-apps/ferris-wheel",
-  "firmware": "0ce99544cd48ad5edb8748f4567312eace381b35",
-  "held": true
+  "firmware": "39f0815c54b7b0d4365c5db51ddb2042f1ef3ac8",
+  "sha256": "b6d7ebf0ce5e1bb285a82b42fbfba5df2d57346ab2349bb59146e444507b9f96"
 }

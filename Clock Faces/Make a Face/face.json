@@ -1,4 +1,5 @@
 {
   "source": "clock-faces/made",
-  "held": true
+  "firmware": "39f0815c54b7b0d4365c5db51ddb2042f1ef3ac8",
+  "sha256": "574c9a4e05ba3398c74f9f3d64b9fbf75917ef60e236c9162724aa66f4ccdf3c"
 }
