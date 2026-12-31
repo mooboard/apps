@@ -1,0 +1,30 @@
+{
+  "format": 4,
+  "id": "jellyfish",
+  "name": "Jellyfish",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Big, slow, glowing bells in dark water.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "colors",
+      "type": "choice",
+      "label": "Colors",
+      "default": "Mixed",
+      "options": [
+        "Mixed",
+        "Moonlight",
+        "Coral",
+        "Violet",
+        "Sea green"
+      ]
+    }
+  ]
+}

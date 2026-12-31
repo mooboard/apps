@@ -1,0 +1,39 @@
+{
+  "format": 4,
+  "id": "ant-farm",
+  "name": "Ant Farm",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Ants dig all day, and each morning starts with fresh sand.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "sand",
+      "type": "choice",
+      "label": "Sand",
+      "default": "Desert",
+      "options": [
+        "Desert",
+        "Candy",
+        "Blue gel"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Day",
+        "Night"
+      ]
+    }
+  ]
+}

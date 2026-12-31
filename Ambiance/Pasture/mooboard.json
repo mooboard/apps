@@ -1,0 +1,46 @@
+{
+  "format": 4,
+  "id": "pasture",
+  "name": "Pasture",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Cows on a hill with your real weather over them.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "herd",
+      "type": "choice",
+      "label": "Herd",
+      "default": "Mixed",
+      "options": [
+        "Mixed",
+        "Black and white",
+        "Brown"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Day",
+        "Sunset",
+        "Night"
+      ]
+    },
+    {
+      "key": "weather",
+      "type": "toggle",
+      "label": "Sync with Weather",
+      "default": true
+    }
+  ]
+}
