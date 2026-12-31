@@ -653,7 +653,8 @@ class NewAppTest(NativeCase):
             out = self.built(tree)
             one, two, three = self.lists(out)
             self.assertFalse([r for r in one["apps"] + two["apps"] if r["id"] == app_id])
-            row = next(r for r in three["apps"] if r["id"] == app_id)
+            self.assertFalse([r for r in three["apps"] if r["id"] == app_id])   # or 0.5.0's Store dims it
+            row = next(r for r in three["newer"] if r["id"] == app_id)
             self.assertEqual(("native1", "native1", "0.5.1", None), (row["uses"], row["runtime"], row["minFirmware"], row.get("moved")))
             self.assertEqual(["speaker"] if app_id == "radio" else None, row.get("requires"))
             with zipfile.ZipFile(os.path.join(out, row["file"])) as z:
@@ -661,8 +662,8 @@ class NewAppTest(NativeCase):
             self.assertEqual((sdk, [self.FISH]), (man["sdk"], man["settings"]))
             passed = native.board_check3(out, native.Board("0.5.1", trust=[self.xy]), order=build.order)
             self.assertIn("%s 1.0.0" % app_id, " ".join(passed))
-            with self.assertRaisesRegex(native.Refused, "needs firmware 0.5.1"):
-                native.board_check3(out, native.Board("0.5.0", trust=[self.xy]), order=build.order)
+            passed = native.board_check3(out, native.Board("0.5.0", trust=[self.xy]), order=build.order)
+            self.assertNotIn("%s 1.0.0" % app_id, " ".join(passed))
 
     def test_the_older_lists_are_the_same_without_it(self):
         with_it, without = self.built(self.scene()), self.built(Tree(self))
@@ -709,6 +710,28 @@ class NewerLuaTest(NativeCase):
         for row in (own, new):
             self.assertEqual(hashlib.sha256(read(os.path.join(out, row["file"]))).hexdigest(), row["sha256"])
         native.board_check3(out, self.board(), order=build.order)
+
+    def test_an_app_that_needs_more_than_everyone_has_is_hidden(self):
+        """0.5.0's Store would dim it, so it is in "newer" alone, and the older boards' lists are as without it"""
+        tree, bare = Tree(self), Tree(self)
+        for t in (tree, bare):
+            t.write("Tools/Planes/mooboard.json", json.dumps(self.MAN)); t.write("Tools/Planes/app.lua", self.LUA)
+        tree.write("Tools/Boats/mooboard.json", json.dumps(dict(self.MAN, id="boats", name="Boats", version="1.0.0", minFirmware="0.5.1")))
+        tree.write("Tools/Boats/app.lua", self.LUA)
+        out, before = self.built(tree), self.built(bare)
+        for name in ("index.json", "index2.json"):
+            rows = [json.loads(read(os.path.join(d, name)))["apps"] for d in (before, out)]
+            self.assertEqual(rows[0], rows[1], name)
+        three = json.loads(read(os.path.join(out, "index3.json")))
+        self.assertNotIn("boats", [r["id"] for r in three["apps"]])
+        self.assertEqual([("boats", "1.0.0", "0.5.1")], [(r["id"], r["version"], r["minFirmware"]) for r in three["newer"]])
+        self.assertTrue(os.path.isfile(os.path.join(out, "boats-1.0.0.mooboard")))
+        native.board_check3(out, self.board(), order=build.order)
+
+    def test_a_pre_release_minimum_everyone_has_stays_listed(self):
+        """0.5.0 is past 0.5.0-alpha.3, as Mercury's and Night Train's ask"""
+        self.assertFalse(build.waits_for_newer("0.5.0-alpha.3")); self.assertFalse(build.waits_for_newer("0.5.0"))
+        self.assertTrue(build.waits_for_newer("0.5.1")); self.assertTrue(build.waits_for_newer("0.5.1-alpha.1"))
 
     def test_what_is_refused(self):
         for changes, words in ((dict(id="plane"), "id must be the app's own"), (dict(version="2.0.0"), "version must be above 2.0.0"),

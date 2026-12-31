@@ -84,6 +84,7 @@ LOOKS = (THEMES, CALENDARS)
 THEMES_MAX = 32   # the firmware's kCatalogThemesMax
 WORDS_TOP = "words.json"
 INDEX2_NEWEST = "0.5.0-alpha.1"   # the newest firmware that reads index2.json + a look for later ones is in index3 alone
+PUBLIC_FIRMWARE = "0.5.0"    # the newest one everyone has + raise it when the next is out for all, and the waiting apps show
 # index3's "theme": what a row dresses, by its category + a face by its id, as the firmware's faceAppOf
 THEME_OF = {THEMES: "music", CALENDARS: "calendar", "Clock Faces": "clock", "Ambiance": "ambiance"}
 FACE_APPS = ("pong-clock",)
@@ -1306,6 +1307,12 @@ def met_by_index2(least):
     return firmware_floor(least) <= firmware_floor(INDEX2_NEWEST)
 
 
+def waits_for_newer(least):
+    """whether an app needs a firmware past PUBLIC_FIRMWARE, so it stays out of every list people's boards and apps show:
+    0.5.0's Store dims what it can't take, and passes over a row of "newer" for an app it doesn't list. 0.5.1 adds those"""
+    return firmware_floor(least)[:3] > firmware_floor(PUBLIC_FIRMWARE)[:3]
+
+
 def index3_alone(category, least):
     """whether a look is for index3.json's boards only: a calendar theme, or one for a newer firmware"""
     return category == CALENDARS or not met_by_index2(least)
@@ -1372,12 +1379,14 @@ def levels(value):
 
 
 def check_newer(index):
-    """index3.json's "newer" as a board takes it: only a row of an app in "apps", and none past the 64th"""
+    """index3.json's "newer" as a board takes it: a row of an app in "apps" or of a new one, and none past the 64th"""
     rows, apps = index.get("newer", []), {r["id"]: r for r in index["apps"]}
     if len(rows) > NEWER_MAX:
         raise Refused("index3.json: %d rows in newer, over the %d a board reads" % (len(rows), NEWER_MAX))
     for row in rows:
         if row["id"] not in apps:
+            if waits_for_newer(row["minFirmware"]):   # a new app, which 0.5.1 adds to its list
+                continue
             raise Refused("index3.json: %s is in newer and not in apps, so every board passes it over" % row["id"])
         if row["uses"] not in (faces.USES, "lua54") or apps[row["id"]]["uses"] != row["uses"]:
             raise Refused("index3.json: %s is in newer, which is for clock faces and Lua apps alone so far" % row["id"])
@@ -1580,6 +1589,14 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
             rows3.append(index3_row(dict(row, runtime=RUNTIMES["native1"], draw=draw), man, icons3, icon, led))
             say("%s/%s: %s, %d bytes, %d entries, index3 alone" % (category, folder, name, len(package), count))
             continue
+        if "native" not in man and words is None and waits_for_newer(man["minFirmware"]):   # a new Lua app, in index3 alone
+            if "cores" in man:
+                row["cores"] = dict(sorted(man["cores"].items()))
+            if man["uses"] in RUNTIMES:
+                row["runtime"] = RUNTIMES[man["uses"]]
+            rows3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
+            say("%s/%s: %s, %d bytes, %d entries, index3 alone" % (category, folder, name, len(package), count))
+            continue
         hosted = {}
         if words is not None:
             file = "%s-%s.words" % (man["id"], man["version"])
@@ -1625,6 +1642,13 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         if least is not None and least != man.get("minFirmware"):
             say("floor: %s %s from %s to %s" % (man["name"], man["version"], least, man["minFirmware"]))
     faces.check_waiting(root, face_ids, sys.modules[__name__])
+    new_ones = {r["id"] for r in rows3 if waits_for_newer(r["minFirmware"])}
+    newer3 += [r for r in rows3 if r["id"] in new_ones]
+    rows3 = [r for r in rows3 if r["id"] not in new_ones]
+    if new_ones & {r["id"] for r in rows + rows2 + themes + parts}:
+        raise Refused("%s waits for a newer firmware, and an older board's list has it" % ", ".join(sorted(new_ones & {r["id"] for r in rows + rows2 + themes + parts})))
+    if new_ones:
+        say("for newer boards alone: %d apps" % len(new_ones))
     if key:
         say("clock faces: %d, each one what the pinned firmware makes" % faces.verify(
             root, native.firmware or os.environ.get("PW_FIRMWARE"), sys.modules[__name__]))

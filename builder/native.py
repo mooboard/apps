@@ -935,6 +935,8 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
     own = {r["id"]: r for r in three["apps"]}
     for row in three.get("newer", []):   # beside a row 0.5.0-alpha.2 takes, and never one it takes itself
         was = own.get(row["id"])
+        if was is None and build.waits_for_newer(row["minFirmware"]):
+            continue   # a new app for newer boards alone, checked with the others below
         if was is None or was["category"] != row["category"] or was["uses"] != row["uses"] or row["uses"] not in (faces.USES, "lua54") \
                 or build.order(row["version"]) <= build.order(was["version"]) \
                 or build.firmware_floor(row["minFirmware"]) < build.firmware_floor(faces.SPOTS_FIRMWARE):
@@ -983,6 +985,12 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
                         or build.met_by_index2(row["minFirmware"]):
                     raise Refused("%s: %s is not a part's newer version for index3.json's boards" % (where, row["version"]))
             passed.append(check_install(row, dist, board, floor_rows, row["category"] in build.LOOKS, openssl, order, True))
+    for row in three.get("newer", []):   # the new apps, for a board new enough to list them
+        if row["id"] in own or row.get("runtime") != RUNTIME or build.firmware_floor(row["minFirmware"]) > build.firmware_floor(board.firmware):
+            continue
+        if row["category"] not in three["categories"] or row["category"] not in tuple(NEW_CATEGORIES) + tuple(build.LOOKS):
+            raise Refused("%s: its category is not the index's" % row["id"])
+        passed.append(check_install(row, dist, board, floor_rows, row["category"] in build.LOOKS, openssl, order, True))
     return passed
 
 
