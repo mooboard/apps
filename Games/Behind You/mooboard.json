@@ -1,0 +1,17 @@
+{
+  "format": 3,
+  "id": "behind-you",
+  "name": "Behind You",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Everyone sees the word but you, and they act it out. For 2 to 8 people.",
+  "category": "Games",
+  "runtime": "lua54",
+  "minFirmware": "0.5.0",
+  "boards": [
+    "s3"
+  ],
+  "settings": [],
+  "controls": [],
+  "sources": []
+}
