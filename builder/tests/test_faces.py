@@ -31,7 +31,7 @@ FIRMWARE = os.environ.get("PW_FACE_FIRMWARE") or os.environ.get("PW_FIRMWARE") o
     os.path.join(os.path.dirname(REPO), "v050-face-packages")
 KIT = os.path.isfile(os.path.join(FIRMWARE, "tools", "faces", "build.py")) and \
     all(importlib.util.find_spec(n) for n in ("numpy", "PIL"))
-# the first eight on the owner's page and the fourteen of 0.5.0-alpha.3, the only ones offered
+# the first eight on the owner's page, the fourteen of 0.5.0-alpha.3, and Make a Face, the only ones offered
 SPOTTED = {"mercury": 2, "ribbon": 2, "clay": 2, "night-train": 1}   # how many spots 1.1.0 has
 # what 0.5.1's boards get: the version, how many settings, and what it takes
 BOTH = ["seconds", "color"]
@@ -41,7 +41,7 @@ OFFERED = {"bloom": "Bloom", "high-tide": "High Tide", "cut-out": "Cut Out", "we
            "brush-ink": "Ink", "cross-stitch": "Cross Stitch", "sun-print": "Sun Print", "overprint": "Overprint",
            "poster": "Poster", "paper-stack": "Paper Stack", "prism": "Prism", "loupe": "Loupe", "card": "Card",
            "candle": "Candle", "night-train": "Night Train", "clay": "Clay", "long-shadow": "Long Shadow",
-           "ribbon": "Ribbon", "mercury": "Mercury", "stained-glass": "Stained Glass", "night-windows": "Night Windows"}
+           "made": "Make a Face", "ribbon": "Ribbon", "mercury": "Mercury", "stained-glass": "Stained Glass", "night-windows": "Night Windows"}
 
 
 def data(body=b"lines", unpacked=None, packed=None, magic=b"MBFC", fmt=1, level=1):
@@ -418,6 +418,31 @@ def icon(app_id, body): return pathlib.Path(__file__ + ".png").read_bytes()
         self.refused(self.tree(waiting="star-clock\nstar-clock\n"), "twice")
 
 
+    def test_a_held_face_is_left_out_and_never_signed_past(self):
+        def held(record=None, extra=()):
+            tree = Tree(self)
+            tree.write("faces-firmware.txt", "a" * 40 + "\n")
+            tree.app("Clock Faces", "Star Clock", man(), {})
+            os.remove(os.path.join(tree.root, self.BASE, "icon.png"))
+            tree.write(self.BASE + "face.json", json.dumps(record or {"source": "clock-faces/star-clock", "held": True}))
+            for name in extra:
+                tree.write(self.BASE + name, b"x")
+            return tree
+        notes, keys = [], tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, keys)
+        out = held().build(say=notes.append)
+        self.assertNotIn("star-clock", [r["id"] for r in self.index(out)["apps"]])
+        self.assertFalse([n for n in os.listdir(out) if n.startswith("star-clock")])
+        self.assertEqual(1, len([n for n in notes if n.startswith("held: Clock Faces/Star Clock")]))
+        with self.assertRaisesRegex(build.Refused, "is held"):
+            held().build(key=new_key(keys))
+        self.refused(held(extra=["data/face.bin"]), "is held and has data/face.bin")
+        self.refused(held({"source": "clock-faces/other", "held": True}), "face.json is")
+        self.refused(held({"source": "clock-faces/star-clock", "held": False}), "face.json is")
+        with self.assertRaisesRegex(build.Refused, "is held"):
+            faces.verify(held().root, FIRMWARE, build)
+
+
 class RepoFacesTest(unittest.TestCase):
     """the faces in this repo"""
 
@@ -468,7 +493,7 @@ class RepoFacesTest(unittest.TestCase):
             with self.subTest(app_id):
                 self.assertRegex(words, r"^[A-Z][^.;:]*\.$")
                 self.assertIsNone(re.search("[-\u2013\u2014]", words))
-                self.assertEqual("0.5.0-alpha.3" if app_id in SPOTTED and app_id in ASKED else "0.5.0", got["minFirmware"])
+                self.assertEqual("0.5.1" if app_id == "made" else "0.5.0-alpha.3" if app_id in SPOTTED and app_id in ASKED else "0.5.0", got["minFirmware"])
 
     @unittest.skipUnless(KIT, "needs the firmware's face kit, numpy, and pillow")
     def test_every_one_is_what_the_pinned_firmware_makes(self):

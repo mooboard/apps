@@ -6,7 +6,8 @@ An app folder is a face when its mooboard.json has "uses": "face". It is Clock F
                   choices) and "takes" (Show seconds, the clock color) are for 0.5.1 and later
   icon.png        32x32, cut from the face itself by pack
   data/face.bin   the face, and nothing beside it
-  face.json       {"source": "clock-faces/<id>", "firmware": "<sha it was built from>", "sha256": "<face.bin's>"}
+  face.json       {"source": "clock-faces/<id>", "firmware": "<sha it was built from>", "sha256": "<face.bin's>"}, or
+                  {"source", "held": true} until pack makes the first two: a plain build leaves it out, a signed one refuses it
   listing/, README.md, LICENSE as any app
   newer/          the same without listing/, a higher version for boards from 0.5.0-alpha.3 on. The face's own files stay as
                   older boards run them. "spots" (where the board draws its small pictures) and "slide" need such a board, so
@@ -91,6 +92,24 @@ def pins(root, build):
     if not shas or not all(re.fullmatch("[0-9a-f]{40}", sha) for sha in shas) or len(set(shas)) != len(shas):
         raise build.Refused("%s must be one whole commit, and any earlier ones under it" % PIN)
     return shas
+
+
+def held(base, app_id, where, build):
+    """a new face that waits for its pack"""
+    path = os.path.join(base, RECORD)
+    if not os.path.isfile(path):
+        return False
+    try:
+        record = json.loads(build._read(path).decode("utf-8"), object_pairs_hook=build._unique)
+    except ValueError:
+        return False   # load says what is wrong
+    if not isinstance(record, dict) or "held" not in record:
+        return False
+    if record != {"source": "clock-faces/" + app_id, "held": True} or record["held"] is not True:
+        raise build.Refused('%s/%s is {"source": "clock-faces/%s", "held": true} until it is packed' % (where, RECORD, app_id))
+    if os.path.exists(os.path.join(base, "data")):
+        raise build.Refused("%s is held and has data/%s: pack it again" % (where, FILE))
+    return True
 
 
 def check_waiting(root, ids, build):
@@ -187,10 +206,13 @@ def load(root, category, folder, build, floor=None, inner=None):
     for name in build._visible(os.listdir(base)):
         if name not in (tuple(n for n in FILES if n != "listing") if inner else FILES + (NEWER,)):
             raise build.Refused("%s/%s is not part of a clock face (%s)" % (where, name, ", ".join(FILES)))
-    for name in ("mooboard.json", "icon.png", RECORD):
+    if not os.path.isfile(os.path.join(base, "mooboard.json")):
+        raise build.Refused("%s/mooboard.json is missing" % where)
+    man = build.check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder)
+    waits = not inner and held(base, man["id"], where, build)
+    for name in () if waits else ("icon.png", RECORD):
         if not os.path.isfile(os.path.join(base, name)):
             raise build.Refused("%s/%s is missing" % (where, name))
-    man = build.check_manifest(build._read(os.path.join(base, "mooboard.json")), category, folder)
     for key in man:
         if key not in KEYS:
             raise build.Refused("%s/mooboard.json: a face takes no %s" % (where, key))
@@ -201,6 +223,8 @@ def load(root, category, folder, build, floor=None, inner=None):
     least = build.raised(man["minFirmware"], floor)
     if build.firmware_floor(least) >= build.firmware_floor(man["minFirmware"]):   # a bare 0.5.0 would let its alphas in
         man["minFirmware"] = least
+    if waits:
+        raise build.Held(where, man, None, "data/" + FILE, "faces.py")
     icon = build._read(os.path.join(base, "icon.png"))
     build.check_icon(icon, where + "/icon.png")
     data = os.path.join(base, "data")
@@ -271,6 +295,10 @@ def verify(root, firmware, build):
     if not firmware:
         raise build.Refused("a signed build makes the clock faces again: give --firmware or PW_FIRMWARE, the firmware repo "
                             "at the commit in %s" % PIN)
+    for folder in folders:
+        base = os.path.join(top, folder)
+        if held(base, json.loads(build._read(os.path.join(base, "mooboard.json")))["id"], CATEGORY + "/" + folder, build):
+            raise build.Refused("%s/%s is held: pack it before a signed build" % (CATEGORY, folder))
     at_pin(firmware, build, root)
     try:
         made = kit(firmware)

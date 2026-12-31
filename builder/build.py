@@ -338,10 +338,10 @@ P256_SPKI_PREFIX = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107
 
 
 class Held(Exception):
-    """a native app waiting for its signed code, with its man and icon"""
+    """a native app waiting for its signed code, or a face for its file, with its man and icon"""
 
-    def __init__(self, where, man, icon):
-        Exception.__init__(self, "%s, no signed %s yet (python3 builder/native.py pack)" % (where, "app.mbnp"))
+    def __init__(self, where, man, icon, file="signed app.mbnp", packer="native.py"):
+        Exception.__init__(self, "%s, no %s yet (python3 builder/%s pack)" % (where, file, packer))
         self.man, self.icon = man, icon
 
 
