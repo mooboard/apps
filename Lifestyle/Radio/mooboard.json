@@ -24,7 +24,12 @@
       "options": [
         "Wood",
         "Car",
-        "Modern"
+        "Modern",
+        "Jukebox",
+        "Boombox",
+        "On Air",
+        "Tuning Eye",
+        "Radio Tower"
       ]
     }
   ],
