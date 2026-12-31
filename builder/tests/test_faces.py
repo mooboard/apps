@@ -119,7 +119,7 @@ class FacesTest(unittest.TestCase):
     def test_settings_and_takes_are_the_boards(self):
         """what 0.5.1 reads: one to four choices, and the seconds, the color, or both, on a level 3 file"""
         body, good = data(level=3), dict(minFirmware="0.5.1", settings=[self.PAPER], takes=["seconds", "color"])
-        row = next(r for r in self.index(self.tree(body, **good).build())["apps"] if r["id"] == "star-clock")
+        row = next(r for r in self.index(self.tree(body, **good).build())["newer"] if r["id"] == "star-clock")   # a new one for 0.5.1
         self.assertEqual("0.5.1", row["minFirmware"])
         self.assertFalse({"settings", "takes"} & set(row))   # in the package alone, as spots are
         self.tree(body, minFirmware="0.5.1", takes=["seconds"]).build()
