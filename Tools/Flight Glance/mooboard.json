@@ -1,22 +1,100 @@
 {
-  "format": 3,
-  "id": "flight-glance-2",
+  "format": 2,
+  "id": "flight-glance",
   "name": "Flight Glance",
-  "version": "2.0.0",
+  "version": "1.3.0",
   "by": "mooboard",
-  "description": "The planes over your board, with each airline's logo and route.",
+  "description": "Flights, airline logos, areas, and crew schedules. Data by adsb.lol (ODbL).",
   "category": "Tools",
-  "runtime": "lua54",
-  "minFirmware": "0.5.0",
-  "boards": ["s3", "p4"],
+  "uses": "flightglance",
+  "minFirmware": "0.4.0",
   "settings": [
-    {"key": "miles", "type": "choice", "label": "How far, in miles", "default": "15", "options": ["5", "15", "30"]},
-    {"key": "detail", "type": "toggle", "label": "Altitude and speed", "default": false}
-  ],
-  "controls": [
-    {"key": "now", "type": "readout", "label": "Overhead"}
-  ],
-  "sources": [
-    {"key": "near", "url": "https://api.mooboard.co/flights/near?lat={place.lat}&lon={place.lon}&miles={settings.miles}", "refresh": 15}
+    {
+      "key": "radius",
+      "type": "choice",
+      "label": "Nearby radius",
+      "default": "15 nm",
+      "options": [
+        "5 nm",
+        "15 nm",
+        "30 nm",
+        "60 nm",
+        "120 nm"
+      ]
+    },
+    {
+      "key": "units",
+      "type": "choice",
+      "label": "Units",
+      "default": "Aviation",
+      "options": [
+        "Aviation",
+        "Metric"
+      ]
+    },
+    {
+      "key": "follow",
+      "type": "text",
+      "label": "Follow callsigns 1-3",
+      "default": "-",
+      "max": 32
+    },
+    {
+      "key": "follow2",
+      "type": "text",
+      "label": "Follow callsigns 4-5",
+      "default": "-",
+      "max": 32
+    },
+    {
+      "key": "cycle",
+      "type": "choice",
+      "label": "Time per aircraft",
+      "default": "5 seconds",
+      "options": [
+        "2 seconds",
+        "3 seconds",
+        "5 seconds",
+        "8 seconds"
+      ]
+    },
+    {
+      "key": "layout",
+      "type": "choice",
+      "label": "Layout",
+      "default": "All screens",
+      "options": [
+        "Details",
+        "Radar",
+        "All screens",
+        "Airline",
+        "Route",
+        "Progress",
+        "Instruments",
+        "Flight board"
+      ]
+    },
+    {
+      "key": "quiet",
+      "type": "choice",
+      "label": "When the sky is quiet",
+      "default": "Clock",
+      "options": [
+        "Clock",
+        "No flights",
+        "Dots",
+        "Blank"
+      ]
+    },
+    {
+      "key": "title",
+      "type": "choice",
+      "label": "Flight title",
+      "default": "Callsign",
+      "options": [
+        "Callsign",
+        "Tail number"
+      ]
+    }
   ]
 }

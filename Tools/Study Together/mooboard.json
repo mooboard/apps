@@ -7,7 +7,7 @@
   "description": "A focus timer you share with a friend's mooboard.",
   "category": "Tools",
   "runtime": "lua54",
-  "minFirmware": "0.5.0",
+  "minFirmware": "0.5.1",
   "boards": [
     "s3"
   ],

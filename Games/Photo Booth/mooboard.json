@@ -7,7 +7,7 @@
   "description": "Snap a photo on your phone and see your friends in lights.",
   "category": "Games",
   "runtime": "lua54",
-  "minFirmware": "0.5.0",
+  "minFirmware": "0.5.1",
   "boards": [
     "s3"
   ],

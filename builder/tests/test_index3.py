@@ -191,10 +191,7 @@ class Index3Test(NativeCase):
         for category, folder in build.find_apps(REPO):
             man = json.loads(read(os.path.join(REPO, category, folder, "mooboard.json")))
             apps[man["id"]] = man.get("uses")
-        # the first Flight Glance left the Store for its own app, flight-glance-2, and the firmware's list keeps its name
-        self.assertNotIn("flight-glance", apps)
-        here = {k: v for k, v in native.MOVED_FROM.items() if k != "flight-glance"}
-        self.assertEqual(here, {k: apps.get(k) for k in here})
+        self.assertEqual(native.MOVED_FROM, {k: apps.get(k) for k in native.MOVED_FROM})
         theirs = os.path.join(FIRMWARE, "tools", "moved_from.json")
         if os.path.isfile(theirs):
             self.assertEqual(json.loads(read(theirs)), native.MOVED_FROM)
