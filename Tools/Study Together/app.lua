@@ -102,9 +102,10 @@ local function read(i)
 end
 local function length(p) return (p.r * p.f + (p.r - 1) * p.b) * 60000 end
 
--- now, by this board's clock + by the server's last word when the two are far apart or there is no clock
+-- now, by this board's clock + by the server's last word when there is no clock, or it is wrong: a word can be up to
+-- 10 seconds on its way, so one behind the clock by less says nothing against it
 local function now()
-  if wall and (not server or abs(wall - server) <= 2000) then return floor(mono + wall) end
+  if wall and (not server or wall > server - 2000 and wall < server + 10000) then return floor(mono + wall) end
   return server and floor(mono + server) or nil
 end
 
@@ -251,7 +252,6 @@ function app.input()
   plan, over = got, nil
   state.n = got.n
   state.plan = {n = got.n, s = got.s, f = got.f, b = got.b, r = got.r, p = got.p}
-  if live and said then heard() end
 end
 
 function app.frame(ctx)
