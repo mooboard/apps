@@ -1,7 +1,4 @@
 [
-  {
-    "version": "1.0",
-    "date": "2026-11-24",
-    "notes": "First release. A sprout that droops as watering day comes, perks up when you water, and grows each week."
-  }
+  {"version": "1.1", "date": "2026-12-30", "notes": "A fuller plant in a pot with a face. Drops count the days left, and it flowers in its sixth week."},
+  {"version": "1.0", "date": "2026-11-24", "notes": "First release. A sprout that droops as watering day comes, perks up when you water, and grows each week."}
 ]

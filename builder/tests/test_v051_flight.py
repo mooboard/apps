@@ -144,11 +144,86 @@ class FlightGlance(unittest.TestCase):
                 b.at(ms)
 
 
+@need
+class OverTheClock(unittest.TestCase):
+    """the plane right overhead, raised by the board for a few seconds (ctx.popup)"""
+    def card(self, p, seconds=7):
+        b = Board()
+        b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": "a", "seconds": seconds}, "next": 60, "planes": [p]}}})
+        return lambda ms: b.at(50000 + ms, popup=True, card=True, elapsedMs=ms)
+
+    def test_it_comes_holds_and_goes(self):
+        at = self.card(plane())
+        self.assertFalse(lit(at(0)))
+        held = at(2000)
+        self.assertTrue(lit(held, 0, 28))
+        self.assertTrue(lit(held, 32, 128, 25))   # the model
+        self.assertEqual(lit(at(6000)), lit(held))
+        self.assertFalse(lit(at(7000)))
+
+    def test_its_line_is_the_model_and_nothing_else(self):
+        at = self.card(plane(kind="private", airline=None, number=None, mark=None, type="CESSNA 172", feet=2400))
+        self.assertEqual({frozenset(lit(at(ms), 3, 125, 25)) for ms in range(1500, 6000, 250)}.__len__(), 1)
+
+    def test_a_rare_one_says_so_first(self):
+        at = self.card(plane(type="AIRBUS A380", rare=True), 8)
+        self.assertGreater(len(lit(at(1000), 0, 128, 9, 23)), 100)
+        self.assertTrue(lit(at(5000), 0, 28))
+        self.assertFalse(lit(at(8000)))
+
+    def test_only_show_draws_the_made_up_plane(self):
+        # raised from the app's Show: no card, so the sample, even beside an old answer
+        b = Board()
+        b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": "a", "seconds": 7}, "planes": [plane()]}}})
+        self.assertGreater(len(lit(b.at(3000, popup=True, card=False, elapsedMs=3000))), 200)
+        self.assertEqual(b.now(), "MOO AIR overhead")
+        # raised with a card and no plane: nothing, and handed back
+        for data in ({}, {"over": {"status": "ok", "value": {"card": {"id": "a"}, "planes": []}}}):
+            b = Board()
+            b.rt.json("data", data)
+            for ms in (0, 1000, 3000):
+                self.assertFalse(lit(b.at(50000 + ms, popup=True, card=True, elapsedMs=ms)))
+
+    def test_a_card_cut_short_at_once_never_stays_for_the_next(self):
+        b = Board()
+        for id, line, start in (("a", "DELTA", 50000), ("b", "UNITED", 90000)):
+            b.rt.json("data", {"over": {"status": "ok", "value": {"card": {"id": id, "seconds": 7}, "planes": [plane(id, airline=line)]}}})
+            b.at(start, popup=True, card=True, elapsedMs=0)   # one frame, then a message took it
+        self.assertEqual(b.now(), "UNITED overhead")
+
+    def test_its_own_turn_is_as_before(self):
+        b = Board()
+        b.at(1000, popup=True, elapsedMs=0)
+        b.news([])
+        b.at(9000)
+        self.assertEqual(b.now(), "Quiet sky")
+
+
 class Manifest(unittest.TestCase):
+    def manifest(self, folder=FLIGHT):
+        return json.loads((folder / "mooboard.json").read_text(encoding="utf-8"))
+
+    def test_a_0_5_0_board_gets_it_without_the_card(self):
+        old, new = self.manifest(), self.manifest(FLIGHT / "newer")
+        self.assertEqual([(m["id"], m["name"], m["version"], m["minFirmware"]) for m in (old, new)],
+                         [("flight-glance-2", "Flight Glance", "2.0.0", "0.5.0"), ("flight-glance-2", "Flight Glance", "2.1.0", "0.5.1")])
+        self.assertEqual(old["sources"], new["sources"][:1])
+        self.assertEqual(old["settings"], new["settings"][:2])   # kept through the update
+        self.assertNotIn("card", json.dumps(old))
+        for name in ("app.lua", "icon.png"):   # one program, so a fix goes in both
+            self.assertEqual((FLIGHT / name).read_bytes(), (FLIGHT / "newer" / name).read_bytes(), name)
+
     def test_it_asks_mooboard_and_nobody_else(self):
-        man = json.loads((FLIGHT / "mooboard.json").read_text(encoding="utf-8"))
-        self.assertEqual([s["url"].split("?")[0] for s in man["sources"]], ["https://api.mooboard.co/flights/near"])
-        self.assertIn("ODbL", man["description"])
+        man = self.manifest(FLIGHT / "newer")
+        self.assertEqual([s["url"].split("?")[0] for s in man["sources"]],
+                         ["https://api.mooboard.co/flights/near", "https://api.mooboard.co/flights/over"])
+        # its card over the clock is off until someone turns it on
+        self.assertEqual(man["sources"][1]["card"], {"on": "overhead", "every": "every"})
+        self.assertIs(next(s for s in man["settings"] if s["key"] == "overhead")["default"], False)
+        # nothing here comes from adsb.lol any more, so nothing credits it
+        words = self.manifest()["description"] + man["description"] + (FLIGHT / "README.md").read_text(encoding="utf-8")
+        for word in ("adsb", "ODbL", "FAA"):
+            self.assertNotIn(word, words)
 
 
 if __name__ == "__main__":

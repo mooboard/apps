@@ -1,6 +1,6 @@
 # Desk Sprout
 
-A little sprout in a pot keeps time for your real plant. It stands tall after you water, droops and yellows as the day comes, and asks when it's time. It grows a new pair of leaves each week you keep it.
+A little sprout in a pot keeps time for your real plant. Its pot smiles after you water, and its leaves droop and yellow as the day comes. A row of drops counts the days left, and it asks when it's time. It grows a new pair of leaves each week you keep it, and flowers in its sixth week.
 
 Nothing leaves your board.
 

@@ -1,0 +1,40 @@
+{
+  "format": 4,
+  "id": "zen-garden",
+  "name": "Zen Garden",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A rake draws slow patterns in the sand.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "pattern",
+      "type": "choice",
+      "label": "Pattern",
+      "default": "Changing",
+      "options": [
+        "Changing",
+        "Rings",
+        "Waves",
+        "Lines"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Late sun",
+        "Moonlight"
+      ]
+    }
+  ]
+}

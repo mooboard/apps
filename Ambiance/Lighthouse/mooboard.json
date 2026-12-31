@@ -1,0 +1,40 @@
+{
+  "format": 4,
+  "id": "lighthouse",
+  "name": "Lighthouse",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A lighthouse through calm, rain, and storm.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "weather",
+      "type": "choice",
+      "label": "Weather",
+      "default": "Changing",
+      "options": [
+        "Changing",
+        "Calm",
+        "Rain",
+        "Storm"
+      ]
+    },
+    {
+      "key": "tower",
+      "type": "choice",
+      "label": "Tower",
+      "default": "Red",
+      "options": [
+        "Red",
+        "Blue",
+        "Green"
+      ]
+    }
+  ]
+}

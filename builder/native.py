@@ -12,6 +12,10 @@ An app folder is native when its mooboard.json is format 4 with "runtime": "nati
                   goes out under a new version (looks.py back)
   data/, listing/, README.md, LICENSE as any app, and data/<Font>-OFL.txt, the license of a font its code carries
 
+An app that was never built in, in Ambiance, Lifestyle, Games, or Tools, needs minFirmware 0.5.1. It may take settings,
+controls, input, lights, and requires of its own, the firmware's package.json's. index3.json alone lists it, as older boards
+and phones would show it and can't run it.
+
 An app that left the firmware keeps its folder, and its package's folder is <App>/native/ with the same files but no
 listing/ and an icon.png of its own only if it differs. Its mooboard.json names the app as the app's own does, at a
 new major version, 2.0.0 at least. Its settings and controls are its own, from the firmware's package.json, and exactly the
@@ -65,7 +69,9 @@ HEADER = 48
 SIGNATURE = 64
 # the newest sdk a firmware runs (pw_native Sdk.h) + a package above it waits for a newer firmware
 SDK_MAJOR = 1
-SDK_MINOR = 5   # 1.2 the song's words, 1.3 a package's own font, 1.4 the store apps, 1.5 the calendar
+SDK_MINOR = 7   # 1.2 the song's words, 1.3 a package's own font, 1.4 the store apps, 1.5 the calendar, 1.6 the weather, 1.7 sound
+# the first firmware with a minor + a 0.5.0 board refuses a package above its own 1.5
+SDK_FIRMWARE = {6: "0.5.1", 7: "0.5.1"}
 # pw_native Package.h Limits and the relocation word's bits
 TEXT_MAX, DATA_MAX, BSS_MAX, RELOC_MAX = 256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 65536
 OFFSET_MASK, SITE_DATA, TARGET_DATA = 0x0FFFFFFF, 1 << 28, 1 << 29
@@ -84,6 +90,11 @@ KEYS = ("format", "id", "name", "version", "by", "description", "category", "run
 # what a moved app's manifest repeats from the app's own, and what it may add
 SAME = ("id", "name", "by", "description", "category", "lights")
 MOVED_KEYS = KEYS[:-1] + ("moved", "settings", "controls", "lights", "input")
+# a native app that was never built in: its own app, or a scene in Ambiance + index3.json alone lists it
+NEW_CATEGORIES = ("Ambiance", "Lifestyle", "Games", "Tools")
+NEW_FIRMWARE = "0.5.1"
+NEW_KEYS = KEYS[:-1] + ("requires", "settings", "controls", "lights", "input")
+SCENE_TEXTS = 2   # the board hands a scene two text settings at most
 MOVED_VERSION = "2.0.0"   # so a 0.4 board never calls it an update of the app it draws itself
 # 0.5.0-alpha.2 copies config.json's old section over an update of these, and drops a pin (the firmware's c16250)
 OLD_SETTINGS, OLD_SETTINGS_FIRMWARE = ("life", "plasma", "starfield"), "0.5.0-alpha.3"
@@ -338,12 +349,47 @@ def check_finished(package, name, build):
         raise build.Refused("%s: %s" % (name, why))
 
 
+def check_input(man, where, build):
+    asked = man.get("input", ["keys"])
+    if not isinstance(asked, list) or not asked or any(i not in INPUTS for i in asked) or len(set(asked)) != len(asked):
+        raise build.Refused("%s: input must be a list of %s" % (where, ", ".join(INPUTS)))
+
+
+def is_new(man, category, build):
+    """an app of its own that only boards from index3.json's list run, and no look or part"""
+    return category in NEW_CATEGORIES and "part" not in man and not build.met_by_index2(man["minFirmware"])
+
+
+def check_new(man, category, where, build):
+    """an app that was never built in, as a 0.5.1 board takes it: its sheet is its own, read by place"""
+    if "part" in man or build.order(man["minFirmware"]) < build.order(NEW_FIRMWARE):
+        raise build.Refused("%s: a new native app needs minFirmware %s or later, and is no part" % (where, NEW_FIRMWARE))
+    if man["id"] in MOVED_FROM:
+        raise build.Refused("%s: %s was built in, so its package goes in %s/" % (where, man["id"], NATIVE_DIR))
+    settings, controls = man.get("settings", []), man.get("controls", [])
+    build.check_settings(settings, where)
+    build.check_controls(controls, settings, where, sends=True)
+    if category == "Ambiance":
+        if any(key in man for key in ("controls", "input", "requires", "lights")):
+            raise build.Refused("%s: a scene takes settings alone" % where)
+        if sum(s["type"] == "text" for s in settings) > SCENE_TEXTS:
+            raise build.Refused("%s: a scene takes %d text settings at most" % (where, SCENE_TEXTS))
+    if "requires" in man:
+        parts = man["requires"]
+        if (not isinstance(parts, list) or not 1 <= len(parts) <= 8 or len(set(map(str, parts))) != len(parts)
+                or any(c not in build.CAPS for c in parts)):
+            raise build.Refused("%s: requires must be 1 to 8 of %s, each once" % (where, ", ".join(build.CAPS)))
+    check_input(man, where, build)
+
+
 def check_manifest(body, category, folder, build, app=None):
     """format 4's fields as this builder writes them + build.py's rules for the shared ones + `app` the app's own
     manifest when this is the package of one that left the firmware, or a part's own row when this is its newer version"""
     where = "%s/%s/%smooboard.json" % (category, folder, "" if app is None else NATIVE_DIR + "/")
     newer = app is not None and app["uses"] == RUNTIME
     keys = KEYS if app is None or newer else MOVED_KEYS
+    if app is None and category in NEW_CATEGORIES:
+        keys += tuple(k for k in NEW_KEYS if k not in keys)
     if len(body) > build.MANIFEST_CAP:
         raise build.Refused("%s is over 8 KB" % where)
     try:
@@ -417,9 +463,9 @@ def check_manifest(body, category, folder, build, app=None):
             raise build.Refused("%s: a moved app's version is %s or later" % (where, MOVED_VERSION))
         if build.order(man["version"]) <= build.order(app["version"]):
             raise build.Refused("%s: version must be above %s, the one older boards run" % (where, app["version"]))
-        asked = man.get("input", ["keys"])
-        if not isinstance(asked, list) or not asked or any(i not in INPUTS for i in asked) or len(set(asked)) != len(asked):
-            raise build.Refused("%s: input must be a list of %s" % (where, ", ".join(INPUTS)))
+        check_input(man, where, build)
+    elif any(key in man for key in NEW_KEYS if key not in KEYS) or is_new(man, category, build):
+        check_new(man, category, where, build)
     if "part" in man and NATIVE_PARTS.get(man["id"]) != man["part"]:
         raise build.Refused("%s: part must be the built-in app the firmware draws %s for (%s)" % (
             where, man["id"], ", ".join("%s for %s" % kv for kv in sorted(NATIVE_PARTS.items()))))
@@ -485,8 +531,8 @@ def build_source(man, record, where, options):
     if spec.get("id") != man["id"] or spec.get("version") != man["version"]:
         raise Refused("%s/package.json is %s %s, not %s %s" % (record["source"], spec.get("id"), spec.get("version"),
                                                               man["id"], man["version"]))
-    if "moved" in man:   # its sheet is the package's own, so an app's older listing never stands in for it
-        for key in ("settings", "controls", "lights", "input"):
+    if "moved" in man or man["category"] in NEW_CATEGORIES and "part" not in man:   # its sheet is the package's own
+        for key in ("settings", "controls", "lights", "input", "requires"):
             if man.get(key) != spec.get(key):
                 raise Refused("%s: %s is not the one in %s/package.json" % (where, key, record["source"]))
     tools = os.path.join(os.path.abspath(options.firmware), "tools")
@@ -559,7 +605,7 @@ def load(root, category, folder, build, floor=None, options=None, app=None):
         if os.path.isfile(os.path.join(base, CODE)):
             raise build.Refused("%s is held and has an %s; pack it again" % (where, CODE))
         raise build.Held(where, man, icon)
-    data = read_data(os.path.join(base, "data"), where, build, app is not None) if os.path.isdir(os.path.join(base, "data")) else {}
+    data = read_data(os.path.join(base, "data"), where, build, app is not None or is_new(man, category, build)) if os.path.isdir(os.path.join(base, "data")) else {}
     try:
         if os.path.isfile(os.path.join(base, CODE)):
             blob = build._read(os.path.join(base, CODE))
@@ -574,6 +620,9 @@ def load(root, category, folder, build, floor=None, options=None, app=None):
         info = check_code(blob, man, where, options)
     except Refused as refused:
         raise build.Refused(str(refused))
+    first = SDK_FIRMWARE.get(info["sdkMinor"])
+    if first and build.order(man["minFirmware"]) < build.order(first):
+        raise build.Refused("%s: sdk 1.%d needs minFirmware %s or later" % (where, info["sdkMinor"], first))
     sdk = "%d.%d" % (info["sdkMajor"], info["sdkMinor"])
     if man.get("sdk", sdk) != sdk:
         raise build.Refused("%s/mooboard.json: sdk %s is not app.mbnp's %s" % (where, man["sdk"], sdk))
@@ -590,7 +639,7 @@ def load(root, category, folder, build, floor=None, options=None, app=None):
             raise build.Refused("%s/data is over %d files" % (where, FILES_MAX))
         if files:
             man["files"] = files
-    elif app is not None and (files or "input" in man):
+    elif (app is not None or is_new(man, category, build)) and (files or "input" in man):
         raise build.Refused("%s: input and files need sdk 1.%d" % (where, FILES_SDK))
     entries = [("mooboard.json", manifest_bytes(man)), ("icon.png", icon), (CODE, blob)]
     entries += [("data/" + path, data[path]) for path in sorted(data)]
@@ -599,6 +648,8 @@ def load(root, category, folder, build, floor=None, options=None, app=None):
     package = build.write_zip(entries)
     build.check_size(man["id"], len(package), man["boards"])
     row = {key: man[key] for key in ("id", "name", "category", "by", "description", "version", "minFirmware")}
+    if "requires" in man:
+        row["requires"] = man["requires"]
     row.update(uses=RUNTIME, boards=man["boards"], native=dict(
         info, sdk=sdk, files=man.get("files"), moved=man.get("moved"), use=sum(len(body) for _, body in entries)))
     if "part" in man:
@@ -884,7 +935,7 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
     own = {r["id"]: r for r in three["apps"]}
     for row in three.get("newer", []):   # beside a row 0.5.0-alpha.2 takes, and never one it takes itself
         was = own.get(row["id"])
-        if was is None or was["category"] != row["category"] or was["uses"] != row["uses"] or row["uses"] != faces.USES \
+        if was is None or was["category"] != row["category"] or was["uses"] != row["uses"] or row["uses"] not in (faces.USES, "lua54") \
                 or build.order(row["version"]) <= build.order(was["version"]) \
                 or build.firmware_floor(row["minFirmware"]) < build.firmware_floor(faces.SPOTS_FIRMWARE):
             raise Refused("%s %s is not a newer version of an app in the list" % (row["id"], row["version"]))
@@ -900,6 +951,11 @@ def board_check3(dist, board=None, openssl="openssl", order=None):
             if row["category"] not in three["categories"]:
                 raise Refused("%s: its category is not the index's" % row["id"])
             passed.append(check_install(row, dist, board, floor_rows, True, openssl, order, True))
+            continue
+        if row.get("runtime") == RUNTIME and row["id"] not in had and "moved" not in row:   # never built in
+            if row["category"] not in NEW_CATEGORIES or build.met_by_index2(row["minFirmware"]):
+                raise Refused("%s: boards that read index2.json run it, and it is not there" % row["id"])
+            passed.append(check_install(row, dist, board, floor_rows, False, openssl, order, True))
             continue
         apps.append(row)
     for old, new, what in ((two["apps"] + two.get("themes", []), apps, "apps"),
@@ -1011,7 +1067,7 @@ def main(argv=None):
     c = sub.add_parser("boardcheck", help="check the native rows of a built dist as a board's install does")
     c.add_argument("dist")
     c.add_argument("--firmware", help="the firmware repo, to read its native key, sdk, and stack from its headers")
-    c.add_argument("--version", default="0.5.0", help="the board's firmware version")
+    c.add_argument("--version", default="0.5.1", help="the board's firmware version")
     c.add_argument("--openssl", default="openssl")
     f = sub.add_parser("floor", help="write native-floor.bin at the repo's top")
     f.add_argument("rows", nargs="*", help="id=lowest version, or id=none to withdraw the app")

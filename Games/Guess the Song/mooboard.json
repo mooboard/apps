@@ -1,0 +1,20 @@
+{
+  "format": 3,
+  "id": "guess-the-song",
+  "name": "Guess the Song",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Name the song before its cover clears, alone or with friends who buzz in from their phones.",
+  "category": "Games",
+  "runtime": "lua54",
+  "minFirmware": "0.5.1",
+  "boards": ["s3", "p4"],
+  "settings": [],
+  "controls": [
+    {"key": "reveal", "type": "button", "label": "Reveal"},
+    {"key": "answer", "type": "readout", "label": "This song"},
+    {"key": "round", "type": "readout", "label": "Round"}
+  ],
+  "sources": [],
+  "song": true
+}

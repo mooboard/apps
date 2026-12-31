@@ -158,6 +158,23 @@ class GithubGridApp(unittest.TestCase):
         rgb = b.rt.frame(host.ctx(ms=0))
         self.assertTrue(any(host.at(rgb, x, y) == (255, 149, 0) for y in range(0, 8) for x in range(60, 127)))
 
+    def test_a_flame_counts_the_days_in_a_row_from_three(self):
+        flame = lambda levels: any(host.at(rgb, x, y) == (255, 90, 31) for rgb in [app(self.F, None, self.feed(levels)).rt.frame(host.ctx(ms=0))]
+                                   for y in range(0, 9) for x in range(48, 90))
+        self.assertTrue(flame("0" * 361 + "1" * 10))
+        self.assertTrue(flame("0" * 361 + "1" * 9 + "0"))   # today is still empty
+        self.assertFalse(flame("0" * 361 + "1" * 8 + "00"))
+        self.assertFalse(flame("0" * 369 + "11"))
+
+    def test_the_flame_keeps_clear_of_the_total(self):
+        orange = lambda rgb: [x for y in range(0, 9) for x in range(128) if host.at(rgb, x, y)[2] < 60 < 150 < host.at(rgb, x, y)[0]]
+        days = "0" * 200 + "1" * 171
+        for name, total, shown in (("octocat", 10450, True), ("abcdefghijkl", 10450, False), ("abcdefghijkl", 1234, False),
+                                   ("abcdefghijklmn", None, True)):
+            settings = {"user": name, "total": total is not None}
+            xs = orange(app(self.F, settings, self.feed(days, total or 5)).rt.frame(host.ctx(ms=0)))
+            self.assertEqual(bool(xs), shown, name)
+
     def test_today_blinks(self):
         a = app(self.F, {"total": False}, self.feed("1" * 371))
         seen = {host.at(a.rt.frame(host.ctx(ms=ms)), 2 + 52 * 2, 10 + 6 * 3) for ms in (0, 500)}
@@ -592,9 +609,9 @@ class StoreRules(unittest.TestCase):
         for folder in self.APPS:
             category, name = folder.split("/")
             row, icon, body, boards, kind, extra = build.load_app(ROOT, category, name)
-            version = {"Lifestyle/Space": "1.2.0", "Lifestyle/Air and UV": "1.2.0", "Tools/Transit": "1.3.0",
-                       "Lifestyle/Nudges": "1.3.0"}.get(folder, "1.0.0")
-            self.assertEqual((kind, row["uses"], row["version"]), (3, "lua54", version), folder)
+            newest = json.loads((ROOT / folder / "listing/history.json").read_text(encoding="utf-8"))[0]["version"]
+            self.assertTrue(row["version"].startswith(newest + "."), folder)
+            self.assertEqual((kind, row["uses"]), (3, "lua54"), folder)
 
     def test_public_text_has_no_em_dash_or_capital_mooboard(self):
         for folder in self.APPS:

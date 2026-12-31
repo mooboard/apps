@@ -1,0 +1,38 @@
+{
+  "format": 4,
+  "id": "volcano",
+  "name": "Volcano",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "Slow lava meets the sea under the stars.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "lava",
+      "type": "choice",
+      "label": "Lava",
+      "default": "Slow",
+      "options": [
+        "Slow",
+        "Flowing"
+      ]
+    },
+    {
+      "key": "sky",
+      "type": "choice",
+      "label": "Sky",
+      "default": "Stars",
+      "options": [
+        "Stars",
+        "Moon",
+        "Aurora"
+      ]
+    }
+  ]
+}

@@ -132,7 +132,9 @@ return {
     local size = math.max(1, math.min(6, (mag - 2) * 1.4))
     trace(ctx.monoMs, size, k, hex(230, 237, 240, k))
     screen.text("M" .. state.mag, 2, 11, 9, dim(level[3], k))
-    screen.text(string.upper(state.ago), 40, 8, 6, hex(111, 135, 147, k))
-    marquee(string.upper(place) .. (away and ("   " .. string.upper(away)) or ""), ctx.monoMs, k)
+    -- how long ago and how far away take turns, so the place holds still under them
+    local far = away and (ctx.monoMs // 4000) % 2 == 1
+    screen.text(string.upper(far and away .. " away" or state.ago), 40, 9, 6, far and dim("#77edd7", k) or hex(161, 181, 189, k))
+    marquee(string.upper(place), ctx.monoMs, k)
   end
 }

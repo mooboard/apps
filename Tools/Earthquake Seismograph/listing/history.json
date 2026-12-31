@@ -1,7 +1,4 @@
 [
-  {
-    "version": "1.0",
-    "date": "2026-11-24",
-    "notes": "First release. The latest earthquake from the USGS, how long ago and how far away, and a seismograph trace."
-  }
+  {"version": "1.1", "date": "2026-12-30", "notes": "How long ago and how far away take turns, so the place holds still when it fits."},
+  {"version": "1.0", "date": "2026-11-24", "notes": "First release. The latest earthquake from the USGS, how long ago and how far away, and a seismograph trace."}
 ]

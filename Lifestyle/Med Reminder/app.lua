@@ -34,17 +34,42 @@ local function bottle(k, open, ms)
   end
 end
 
+local known, held = false, 0   -- whether the clock is set, and the presses that wait for it
+
+local function took(n)
+  local doses = DOSES[settings.doses] or DOSES["Once a day"]
+  state.taken = math.min(#doses, (state.taken or 0) + n)
+end
+
+-- a new day starts at none taken + a clock put back over midnight gets that day's count back
+local function turnTo(today)
+  if state.day == today then return end
+  local day, taken = state.day, state.taken
+  state.taken = state.was == today and state.had or 0
+  state.day, state.was, state.had = today, day, taken
+end
+
 return {
   input = function()
     if input.control == "took" then
-      local doses = DOSES[settings.doses] or DOSES["Once a day"]
-      state.taken = math.min(#doses, (state.taken or 0) + 1)
+      if known then took(1) else held = held + 1 end
     end
   end,
   frame = function(ctx)
-    -- the board's date, or the day count before its clock is set
-    local today = ctx.year and (ctx.year * 10000 + (ctx.month or 1) * 100 + (ctx.day or 1)) or (ctx.epochSec or 0) // 86400
-    if state.day ~= today then state.day, state.taken = today, 0 end
+    -- with no clock there is no telling what day it is, so nothing saved changes and nothing is asked
+    known = ctx.timeValid ~= false and (ctx.year or 0) >= 2025
+    if not known then
+      local k = ctx.night and 0.5 or 1
+      bottle(k, false, 0)
+      screen.text("WAITING FOR", 30, 14, 8, dim("#a1b5bd", k))
+      screen.text("THE CLOCK", 30, 25, 8, dim("#a1b5bd", k))
+      return
+    end
+    turnTo(ctx.year * 10000 + (ctx.month or 1) * 100 + (ctx.day or 1))
+    if held > 0 then
+      took(held)
+      held = 0
+    end
     local first = FIRST[settings.first] or 8
     local doses = DOSES[settings.doses] or DOSES["Once a day"]
     local passed = 0

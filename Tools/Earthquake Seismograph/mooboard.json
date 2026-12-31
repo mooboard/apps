@@ -2,7 +2,7 @@
   "format": 3,
   "id": "earthquake-seismograph",
   "name": "Earthquake Seismograph",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "by": "mooboard",
   "description": "The world's latest earthquake, how long ago, and how far away, on a seismograph trace.",
   "category": "Tools",

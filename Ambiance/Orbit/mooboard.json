@@ -1,0 +1,40 @@
+{
+  "format": 4,
+  "id": "orbit",
+  "name": "Orbit",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "The Earth turns below a space station.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "Around the world",
+      "options": [
+        "Around the world",
+        "By the clock",
+        "Day",
+        "Night"
+      ]
+    },
+    {
+      "key": "speed",
+      "type": "choice",
+      "label": "Speed",
+      "default": "Normal",
+      "options": [
+        "Slow",
+        "Normal",
+        "Real time"
+      ]
+    }
+  ]
+}

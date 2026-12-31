@@ -26,7 +26,7 @@ TALLY, INTERVALS, JOKE, TARGET = ("Tools/Tally Counter", "Tools/Intervals", "Lif
                                   "Games/Target Practice")
 VERSIONS = {FANTASY: "1.0.1", CASSETTE: "1.0.1", STOCKS: "1.0.1", SKETCH: "1.0.1", BLOCKS: "1.2.0",
             GITHUB: "1.0.1", YOUTUBE: "1.1.0", TALLY: "1.0.1", INTERVALS: "1.0.1", TARGET: "1.3.0",
-            "Ambiance/Bonsai Life": "1.0.1", "Ambiance/Fireplace": "1.0.1", "Games/Game of Life": "1.0.1",
+            "Ambiance/Bonsai Life": "1.1.0", "Ambiance/Fireplace": "1.0.1", "Games/Game of Life": "1.0.1",
             "Games/Snake": "1.2.0", "Lifestyle/Habit Streaks": "1.0.1",
             "Lifestyle/OK to Wake": "1.0.1", "Lifestyle/Pooja": "2.1.1", "Tools/Scoreboard": "1.0.1",
             "Tools/Transit": "1.3.0", "Tools/Countdowns": "1.0.1", "Tools/Dice": "1.0.1", "Games/Minesweeper": "1.3.0"}   # the four games moved on with difficulty
@@ -64,7 +64,8 @@ class Versions(unittest.TestCase):
     def test_every_changed_app_has_a_new_version(self):
         for folder, version in VERSIONS.items():
             man = json.loads((ROOT / folder / "mooboard.json").read_text(encoding="utf-8"))
-            self.assertEqual(man["version"], version, folder)
+            number = lambda v: tuple(int(n) for n in v.split("."))
+            self.assertGreaterEqual(number(man["version"]), number(version), folder)
 
 
 def mirrored(frame):

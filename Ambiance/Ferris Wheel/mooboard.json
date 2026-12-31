@@ -1,0 +1,35 @@
+{
+  "format": 4,
+  "id": "ferris-wheel",
+  "name": "Ferris Wheel",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A fair on a pier at night, mirrored in the water.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "lights",
+      "type": "choice",
+      "label": "Lights",
+      "default": "Changing",
+      "options": [
+        "Changing",
+        "Rainbow",
+        "Golden",
+        "Ocean"
+      ]
+    },
+    {
+      "key": "fireworks",
+      "type": "toggle",
+      "label": "Fireworks",
+      "default": true
+    }
+  ]
+}

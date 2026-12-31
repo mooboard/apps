@@ -22,7 +22,7 @@ internal build (X.Y.Z-alpha.N or X.Y.Z-beta.N) below it to VERSION in its packag
 stay as they are and every other minimum is left alone.
 A native app (u1228, builder/native.py) is a format 4 folder with app.mbnp, the store-signed code a board runs from
 PSRAM: its package is mooboard.json, icon.png, app.mbnp, then data/, index2.json lists it with "runtime": "native1"
-and index.json never does. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
+and index.json never does. One that was never built in and needs 0.5.1 is in index3.json alone. native-floor.bin at the repo's top goes in both indexes as "nativeFloor". --firmware and
 --native-key build an app.mbnp that only its native.json names from the firmware repo.
 A music look is a native app in "Music Themes/". index2.json lists it in "themes", never in "apps" or "categories":
 0.4.10 boards and older phone apps read both of those and would show it as an app they can't run. A held app
@@ -35,7 +35,7 @@ bytes it takes on the board (the firmware's docs/app-packages.md 3.1). A signed 
 files a 0.5.0 board reads in one, as bundle.bin is for index2. "theme" (music, calendar, clock, or ambiance) marks the rows the
 phone app's Customization groups. A clock face that is data ("uses" "face", builder/faces.py) is in index3.json alone, and one
 waiting.txt names is in none. No older board reads it, and nothing in it changes a byte of index2.json.
-A clock face's version for newer boards is in <Face>/newer/. Its row goes in index3.json's "newer", and "apps" keeps the version
+A clock face's or a Lua app's version for newer boards is in <App>/newer/. Its row goes in index3.json's "newer", and "apps" keeps the version
 that 0.5.0-alpha.2 runs. A board from 0.5.0-alpha.3 on takes the newest one it can run.
 words.json at the repo's top gives apps a newer line for the Store, by id. It goes in index3.json as "about", for the phone
 app alone: boards pass it over, and hold "description" to the package's own, so changing that one needs a new version.
@@ -585,13 +585,16 @@ def check_settings(settings, where):
                 raise Refused("%s: options must be 2 to 8 words of 1 to 16 characters and hold the default" % what)
 
 
-def check_controls(controls, settings, where):
-    """a catalog app's controls as the board reads them (pw_apps Manifest.cpp readControls) c2910"""
+def check_controls(controls, settings, where, sends=False):
+    """a catalog app's controls as the board reads them (pw_apps Manifest.cpp readControls) c2910 + `sends` a new native
+    app's own page may ask it with nothing drawn"""
     if not isinstance(controls, list) or len(controls) > CONTROLS_MAX:
         raise Refused("%s: controls must be a list of at most %d" % (where, CONTROLS_MAX))
     texts = {s["key"] for s in settings if s["type"] == "text"}
     seen = {}
     fields = {"button": {"arg"}, "stepper": {"min", "max"}, "readout": set(), "list": {"max", "chars", "add"}}
+    if sends:
+        fields["send"] = set()
     for c in controls:
         if not isinstance(c, dict) or not isinstance(c.get("key"), str) or not KEY.fullmatch(c["key"]):
             raise Refused("%s: a control's key must be a-z then a-z, 0-9 and _, 16 at most" % where)
@@ -1053,6 +1056,26 @@ def load_app(root, category, folder, floor=None, native=None):
     return man, icon, package, boards, len(entries), words
 
 
+def load_newer(root, category, folder, own, floor=None, native=None):
+    """(manifest, icon, package, entry count, file name) of a Lua app's version for newer boards, or None, as faces.load_newer"""
+    where = "%s/%s/%s" % (category, folder, faces.NEWER)
+    if not os.path.isdir(os.path.join(root, where)):
+        return None
+    if json.loads(_read(os.path.join(root, where, "mooboard.json"))).get("format") != 3:
+        raise Refused("%s: a Lua app's newer version is one too" % where)
+    man, icon, package, boards, count, _ = load_app(root, category, "%s/%s" % (folder, faces.NEWER), floor, native)
+    for key in ("id", "name", "by", "category"):
+        if man[key] != own[key]:
+            raise Refused("%s: %s must be the app's own" % (where, key))
+    if boards != own.get("boards", list(BOARDS)):
+        raise Refused("%s: boards must be the app's own" % where)
+    if order(man["version"]) <= order(own["version"]):
+        raise Refused("%s: version must be above %s, the one older boards run" % (where, own["version"]))
+    if firmware_floor(man["minFirmware"]) <= max(firmware_floor(own["minFirmware"]), firmware_floor(INDEX2_NEWEST)):
+        raise Refused("%s: minFirmware must be above the app's own, or older boards run it too" % where)
+    return man, icon, package, count, "%s-%s.mooboard" % (man["id"], man["version"])
+
+
 def check_core(body, folder, where):
     """core.json u652 + {format 1, kind core, id, version 1.0.0 or later, type, files: {data path: sha256}} and a font's
     roles {face: data path} + minFirmware and boards are RUNTIME_FIRMWARE and both boards when left out"""
@@ -1356,8 +1379,8 @@ def check_newer(index):
     for row in rows:
         if row["id"] not in apps:
             raise Refused("index3.json: %s is in newer and not in apps, so every board passes it over" % row["id"])
-        if row["uses"] != faces.USES or apps[row["id"]]["uses"] != faces.USES:
-            raise Refused("index3.json: %s is in newer, which is for clock faces alone so far" % row["id"])
+        if row["uses"] not in (faces.USES, "lua54") or apps[row["id"]]["uses"] != row["uses"]:
+            raise Refused("index3.json: %s is in newer, which is for clock faces and Lua apps alone so far" % row["id"])
     if len({(r["id"], r["version"]) for r in rows}) != len(rows):
         raise Refused("index3.json: a version is in newer twice")
 
@@ -1552,7 +1575,8 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
                 newer3.append(index3_row(dict(row, draw=draw), man, icons3, icon, led))
                 say("%s/%s/%s: %s, %d bytes, from %s" % (category, folder, faces.NEWER, name, len(package), man["minFirmware"]))
             continue
-        if category in LOOKS and index3_alone(category, man["minFirmware"]):
+        if category in LOOKS and index3_alone(category, man["minFirmware"]) or \
+                "native" in man and "part" not in man and not met_by_index2(man["minFirmware"]):
             rows3.append(index3_row(dict(row, runtime=RUNTIMES["native1"], draw=draw), man, icons3, icon, led))
             say("%s/%s: %s, %d bytes, %d entries, index3 alone" % (category, folder, name, len(package), count))
             continue
@@ -1578,6 +1602,24 @@ def build(root, out, generated=None, key=None, openssl="openssl", say=lambda lin
         if ("native" not in man or "part" in man) and os.path.isdir(os.path.join(root, category, folder, native_apps.NATIVE_DIR)):
             row3 = load_moved(root, category, folder, man, floor, native, key, say, packages, natives, icons3, led)
         (parts3 if "part" in man else rows3).append(row3 or index3_row(row, man, icons3, icon, led))
+        later = load_newer(root, category, folder, man, floor, native) if man["uses"] == "lua54" else None
+        if later is not None:
+            new, new_icon, new_package, _, new_name = later
+            if "api" in new and not seam_public:
+                raise Refused("%s names api %d, and no public firmware reads api yet" % (new["id"], new["api"]))
+            if new_name in packages:
+                raise Refused("%s is there twice" % new_name)
+            packages[new_name] = new_package
+            draw3 = budgets.estimate(os.path.join(root, category, folder), new, new_package, "%s/%s" % (category, folder))
+            over = budgets.check(draw3, len(new_package), boards, "%s/%s/%s" % (category, folder, faces.NEWER), new["uses"])
+            if over:
+                raise Refused(over)
+            row3 = {k: new[k] for k in ("id", "name", "category", "by", "description", "version", "uses", "minFirmware",
+                                        "api", "requires") if k in new}
+            row3.update(boards=boards, file=new_name, size=len(new_package), sha256=hashlib.sha256(new_package).hexdigest(),
+                        runtime=RUNTIMES["lua54"], draw=draw3)
+            newer3.append(index3_row(row3, new, icons3, new_icon, led))
+            say("%s/%s/%s: %s, %d bytes, from %s" % (category, folder, faces.NEWER, new_name, len(new_package), new["minFirmware"]))
         say("%s/%s: %s, %d bytes, %d entries" % (category, folder, name, len(package), count))
         least = json.loads(_read(os.path.join(root, category, folder, "mooboard.json"))).get("minFirmware")
         if least is not None and least != man.get("minFirmware"):

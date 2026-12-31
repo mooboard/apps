@@ -1,0 +1,41 @@
+{
+  "format": 4,
+  "id": "train-window",
+  "name": "Train Window",
+  "version": "1.0.0",
+  "by": "mooboard",
+  "description": "A seat by the glass as the world goes by.",
+  "category": "Ambiance",
+  "runtime": "native1",
+  "arch": "esp32s3",
+  "minFirmware": "0.5.1",
+  "boards": [
+    "s3"
+  ],
+  "settings": [
+    {
+      "key": "route",
+      "type": "choice",
+      "label": "Where",
+      "default": "Countryside",
+      "options": [
+        "Countryside",
+        "City",
+        "Coast",
+        "Snow"
+      ]
+    },
+    {
+      "key": "light",
+      "type": "choice",
+      "label": "Light",
+      "default": "By the clock",
+      "options": [
+        "By the clock",
+        "Day",
+        "Dusk",
+        "Night"
+      ]
+    }
+  ]
+}
