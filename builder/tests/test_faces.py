@@ -508,6 +508,8 @@ class RepoFacesTest(unittest.TestCase):
         kit = faces.kit(FIRMWARE)
         self.assertEqual((kit.play.fk.W, kit.play.fk.H), (128, 32))
         for app_id, (folder, got) in self.faces.items():
+            if faces.held(folder, app_id, folder, build):   # nothing to play before its pack
+                continue
             with self.subTest(app_id):
                 faces.play_once(kit, read(os.path.join(folder, "data", "face.bin")))
         with self.assertRaises(ValueError):
