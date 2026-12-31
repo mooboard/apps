@@ -315,7 +315,7 @@ end
 BLURB = "Photo Booth"
 
 -- ---- the lights: four pieces of 32 by 32, a strip's photos or a wide one's parts, each with 64 colors of its own
--- + they are here and nowhere else on the board, and gone with the next sitting
+-- + they are here and nowhere else on the board, and gone with the next sitting or once it is off the wall
 local AT = {}
 for i, s in ipairs({"ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", "0123456789-_"}) do
   for k = 1, #s do AT[s:byte(k)] = (i - 1) * 26 + k - 1 end
@@ -509,8 +509,11 @@ function scenes.final(t)
 end
 
 return party("pb", function()
+  if not tv then forget() end   -- the room has gone quiet, and takes them along
   curtain(0.24 + 0.05 * sin(mono / 1400))
 end, {
+  -- off the wall is out of memory + after an alarm the room sends them again, if it still has them
+  away = forget,
   fields = function(from, to)
     to.c, to.d, to.h, to.b = int(from.c, 0, 999, 0), int(from.d, 0, FAR, 0), int(from.h, 0, 15, 0), int(from.b, 0, 15, 0)
     to.x, to.ok, to.s = int(from.x, 0, 1, 0), int(from.ok, 0, 1, 0), int(from.s, 0, FAR)
