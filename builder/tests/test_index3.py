@@ -686,5 +686,38 @@ class NewAppTest(NativeCase):
             build.check_controls([self.PLAY], [], "here")
 
 
+class NewerLuaTest(NativeCase):
+    """a Lua app's version for newer boards, beside the one 0.5.0 runs"""
+    MAN = {"format": 3, "id": "planes", "name": "Planes", "version": "2.0.0", "by": "mooboard", "description": "Planes.",
+           "category": "Tools", "runtime": "lua54", "minFirmware": "0.5.0", "boards": ["s3", "p4"]}
+    LUA = "return {frame=function(ctx) screen.clear(0) end}"
+
+    def tree(self, inner=True, **changes):
+        tree = Tree(self)
+        for folder, man in (("Tools/Planes/", self.MAN), ("Tools/Planes/newer/", dict(self.MAN, **dict({"version": "2.1.0", "minFirmware": "0.5.1"}, **changes)))):
+            if inner or "newer" not in folder:
+                tree.write(folder + "mooboard.json", json.dumps(man))
+                tree.write(folder + "app.lua", self.LUA)
+        return tree
+
+    def test_each_board_has_the_one_it_can_run(self):
+        out, before = self.built(self.tree()), self.built(self.tree(inner=False))
+        for name in ("index.json", "index2.json", "icons2.bin"):
+            self.assertEqual(read(os.path.join(before, name)), read(os.path.join(out, name)), name)
+        three, was = (json.loads(read(os.path.join(d, "index3.json"))) for d in (out, before))
+        own, [new] = next(r for r in three["apps"] if r["id"] == "planes"), three["newer"]
+        self.assertEqual([r["version"] for r in was["apps"] if r["id"] == "planes"], ["2.0.0"])
+        self.assertEqual([(r["version"], r["minFirmware"], r["runtime"]) for r in (own, new)],
+                         [("2.0.0", "0.5.0", "lua"), ("2.1.0", "0.5.1", "lua")])
+        for row in (own, new):
+            self.assertEqual(hashlib.sha256(read(os.path.join(out, row["file"]))).hexdigest(), row["sha256"])
+        native.board_check3(out, self.board(), order=build.order)
+
+    def test_what_is_refused(self):
+        for changes, words in ((dict(id="plane"), "id must be the app's own"), (dict(version="2.0.0"), "version must be above 2.0.0"),
+                               (dict(minFirmware="0.5.0"), "minFirmware must be above"), (dict(boards=["s3"]), "boards must be the app's own")):
+            self.refused(self.tree(**changes), words)
+
+
 if __name__ == "__main__":
     unittest.main()

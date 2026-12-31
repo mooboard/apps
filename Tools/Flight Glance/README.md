@@ -19,4 +19,4 @@ Your place is your board's, the one you picked at setup. Set it there if Flight 
 
 ## Data
 
-The board asks mooboard's server every 15 seconds while Flight Glance is on screen, and sends its place to two decimals and the distance you picked. Airline names and logos belong to the airlines. With Planes over the clock on, the board also asks about once a minute while its clock is up, with only its place to two decimals. Needs mooboard 0.5.1 or later.
+The board asks mooboard's server every 15 seconds while Flight Glance is on screen, and sends its place to two decimals and the distance you picked. Airline names and logos belong to the airlines. With Planes over the clock on, the board also asks about once a minute while its clock is up, with only its place to two decimals. Needs mooboard 0.5.0 or later, and Planes over the clock needs 0.5.1.

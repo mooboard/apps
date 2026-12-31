@@ -390,7 +390,7 @@ def icon(app_id, body): return pathlib.Path(__file__ + ".png").read_bytes()
         self.refused_twice("star-moon is in newer and not in apps", change=lambda i: i["newer"][0].update(id="star-moon"))
         self.refused_twice("65 rows in newer, over the 64 a board reads", change=more(65))
         self.refused_twice("a version is in newer twice", change=lambda i: i["newer"].append(i["newer"][0]))
-        self.refused_twice("newer, which is for clock faces alone so far", change=lambda i: i["newer"][0].update(id="prayer"))
+        self.refused_twice("newer, which is for clock faces and Lua apps alone so far", change=lambda i: i["newer"][0].update(id="prayer"))
         self.refused_twice("1 rows in newer, over the 0 a board reads", self.newer(), NEWER_MAX=0)
 
     def test_the_spots_are_the_boards(self):
