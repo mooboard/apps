@@ -1,6 +1,6 @@
 # Bird Feeder
 
-Birds of the season come to the feeder, in your real weather.
+By day, birds of the season come to the feeder, in your real weather. At night an owl may land on the branch.
 
 ## Settings
 

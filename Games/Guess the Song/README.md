@@ -7,6 +7,6 @@ Play music, then open the app. The song's cover starts as four big blocks and cl
 - For a party, tap Play in the app. Everyone scans the code on your board, buzzes in from their phone, and says the song out loud. You tap Right or Wrong. An early answer is worth 100 points, and a late one 10.
 - Playing alone, lock it to keep it going.
 - Pause the music to pause the round.
-- Your phone still shows the song, so let someone else guess.
+- Your phone's own music app still shows the song, so let someone else guess.
 
-Needs software 0.5.1 or later. A party's names and points go through my server while you play, and the song never does.
+Needs software 0.5.1 or later. A party's names and points are on my server until 10 minutes after the game, and the song never is.

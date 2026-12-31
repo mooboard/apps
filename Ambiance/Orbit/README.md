@@ -1,6 +1,6 @@
 # Orbit
 
-The real Earth turns below you, with city lights and an aurora at night.
+The real Earth turns below you, with city lights at night and an aurora now and then.
 
 ## Settings
 

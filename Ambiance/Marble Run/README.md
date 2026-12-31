@@ -1,6 +1,6 @@
 # Marble Run
 
-Marbles roll, loop, and ring a bell on a track that changes.
+Marbles roll down a track of dips, loops, and stairs, and swing a bell at the end. About once a minute the track builds itself again.
 
 ## Settings
 

@@ -1,6 +1,6 @@
 # Pasture
 
-Cows graze on a hill, in your real weather.
+Cows graze on a hill, in your real weather. After sunset they lie down until dawn.
 
 ## Settings
 
